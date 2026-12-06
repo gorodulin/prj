@@ -42,11 +42,20 @@ type editResult struct {
 var editCmd = &cobra.Command{
 	Use:   "edit [<project-id>...]",
 	Short: "Edit project metadata",
-	Long: `Edit project metadata (title, tags).
+	Long: `Edit project metadata (title, tags) of one or more projects.
 
 With no project ID, edits the project containing the current working
 directory (same as "prj edit current"); the resolved ID is announced on
-stderr.`,
+stderr.
+
+Tags are comma-separated:
+  --set-tags a,b       replace all tags (--set-tags "" clears them)
+  --add-tags a,b       add tags, keep the others
+  --remove-tags a,b    remove tags, keep the others
+--add-tags and --remove-tags can be combined with each other, but not with
+--set-tags. --add-tag and --remove-tag are aliases of the plural flags.
+
+After changing tags, run "prj link <id>" to update the links tree.`,
 	Args: cobra.ArbitraryArgs,
 	RunE: runEdit,
 }
@@ -54,17 +63,29 @@ stderr.`,
 func init() {
 	rootCmd.AddCommand(editCmd)
 	editCmd.Flags().String("title", "", "set project title (empty string clears) (single ID only)")
-	editCmd.Flags().String("tags", "", "replace all tags (comma-separated, empty clears)")
-	editCmd.Flags().String("tag", "", "deprecated alias for --tags")
-	_ = editCmd.Flags().MarkDeprecated("tag", "use --tags instead")
-	editCmd.Flags().String("add-tags", "", "add tags (comma-separated)")
-	editCmd.Flags().String("remove-tags", "", "remove tags (comma-separated)")
+	registerEditTagFlags(editCmd)
 	editCmd.Flags().Bool("force", false, "allow editing unknown project (creates metadata)")
 	editCmd.Flags().Bool("dry-run", false, "compute changes without writing metadata")
 	editCmd.Flags().Bool("json", false, `output as JSON envelope (suppresses stderr "no changes" line)`)
 	editCmd.Flags().Bool("jsonl", false, "output as JSON Lines (one record per line)")
 	editCmd.MarkFlagsMutuallyExclusive("json", "jsonl")
-	editCmd.MarkFlagsMutuallyExclusive("tags", "tag")
+}
+
+// registerEditTagFlags defines the tag flags of "prj edit" and their
+// aliases on cmd. --tags is the deprecated pre-0.14 name of --set-tags;
+// cobra prints its deprecation notice on stderr, so JSON on stdout stays
+// valid.
+func registerEditTagFlags(cmd *cobra.Command) {
+	cmd.Flags().String("set-tags", "", "replace all tags (comma-separated, empty string clears)")
+	cmd.Flags().String("tags", "", "deprecated alias for --set-tags")
+	_ = cmd.Flags().MarkDeprecated("tags", "use --set-tags instead")
+	cmd.Flags().String("add-tags", "", "add tags (comma-separated)")
+	cmd.Flags().String("add-tag", "", "alias for --add-tags")
+	cmd.Flags().String("remove-tags", "", "remove tags (comma-separated)")
+	cmd.Flags().String("remove-tag", "", "alias for --remove-tags")
+	cmd.MarkFlagsMutuallyExclusive("set-tags", "tags")
+	cmd.MarkFlagsMutuallyExclusive("add-tags", "add-tag")
+	cmd.MarkFlagsMutuallyExclusive("remove-tags", "remove-tag")
 }
 
 func runEdit(cmd *cobra.Command, args []string) error {
@@ -218,12 +239,11 @@ func buildIntent(cmd *cobra.Command) editIntent {
 		t := flagString(cmd, "title")
 		intent.titleSet = &t
 	}
-	if cmd.Flags().Changed("tags") || cmd.Flags().Changed("tag") {
-		var raw string
-		if cmd.Flags().Changed("tags") {
+	if cmd.Flags().Changed("set-tags") || cmd.Flags().Changed("tags") {
+		// Cobra rejects the two together, so at most one is set.
+		raw := flagString(cmd, "set-tags")
+		if !cmd.Flags().Changed("set-tags") {
 			raw = flagString(cmd, "tags")
-		} else {
-			raw = flagString(cmd, "tag")
 		}
 		var tags []string
 		if raw == "" {
@@ -233,10 +253,12 @@ func buildIntent(cmd *cobra.Command) editIntent {
 		}
 		intent.tagsReplace = &tags
 	}
-	if addRaw := flagString(cmd, "add-tags"); addRaw != "" {
+	// Each alias is mutually exclusive with its plural form, so
+	// concatenating the two reads whichever one was given.
+	if addRaw := flagString(cmd, "add-tags") + flagString(cmd, "add-tag"); addRaw != "" {
 		intent.tagsAdd = text.ParseTags(addRaw)
 	}
-	if remRaw := flagString(cmd, "remove-tags"); remRaw != "" {
+	if remRaw := flagString(cmd, "remove-tags") + flagString(cmd, "remove-tag"); remRaw != "" {
 		intent.tagsRemove = text.ParseTags(remRaw)
 	}
 	intent.force, _ = cmd.Flags().GetBool("force")
@@ -253,10 +275,10 @@ func validateIntent(intent editIntent, bulk bool) (code, reason string, ok bool)
 		len(intent.tagsAdd) > 0 ||
 		len(intent.tagsRemove) > 0
 	if !hasAnyEdit {
-		return errNoFlagsProvided, "nothing to edit: provide --title, --tags, --add-tags, or --remove-tags", false
+		return errNoFlagsProvided, "nothing to edit: provide --title, --set-tags, --add-tags, or --remove-tags", false
 	}
 	if intent.tagsReplace != nil && (len(intent.tagsAdd) > 0 || len(intent.tagsRemove) > 0) {
-		return errFlagsConflict, "--tags cannot be combined with --add-tags or --remove-tags", false
+		return errFlagsConflict, "--set-tags cannot be combined with --add-tags or --remove-tags", false
 	}
 	if bulk && intent.titleSet != nil {
 		return errTitleUnsupportedBulk, "--title is not supported when editing multiple projects", false

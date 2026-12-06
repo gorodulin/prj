@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -148,15 +149,15 @@ func TestValidateIntent_TagsConflict(t *testing.T) {
 		intent editIntent
 	}{
 		{
-			name:   "tags + add-tags",
+			name:   "set-tags + add-tags",
 			intent: editIntent{tagsReplace: tagsPtr("a"), tagsAdd: []string{"b"}},
 		},
 		{
-			name:   "tags + remove-tags",
+			name:   "set-tags + remove-tags",
 			intent: editIntent{tagsReplace: tagsPtr("a"), tagsRemove: []string{"b"}},
 		},
 		{
-			name:   "tags + add-tags + remove-tags",
+			name:   "set-tags + add-tags + remove-tags",
 			intent: editIntent{tagsReplace: tagsPtr("a"), tagsAdd: []string{"b"}, tagsRemove: []string{"c"}},
 		},
 	}
@@ -820,30 +821,47 @@ func TestEdit_JSONL(t *testing.T) {
 	}
 }
 
-func TestEditIntent_TagAlias(t *testing.T) {
-	// When --tag is provided (and --tags is not), buildIntent should
-	// resolve tagsReplace from --tag.
-	intent := buildIntent(makeEditCmdWith(t, map[string]string{"tag": "wip,cli"}))
-	if intent.tagsReplace == nil {
-		t.Fatalf("expected tagsReplace to be set when --tag is used; got nil")
+func TestBuildIntent_TagFlags(t *testing.T) {
+	tests := []struct {
+		name        string
+		flags       map[string]string
+		wantReplace *[]string
+		wantAdd     []string
+		wantRemove  []string
+	}{
+		{name: "set-tags", flags: map[string]string{"set-tags": "wip,cli"}, wantReplace: tagsPtr("cli", "wip")},
+		{name: "set-tags empty clears", flags: map[string]string{"set-tags": ""}, wantReplace: tagsPtr()},
+		{name: "deprecated tags", flags: map[string]string{"tags": "wip,cli"}, wantReplace: tagsPtr("cli", "wip")},
+		{name: "deprecated tags empty clears", flags: map[string]string{"tags": ""}, wantReplace: tagsPtr()},
+		{name: "add-tags", flags: map[string]string{"add-tags": "b,a"}, wantAdd: []string{"a", "b"}},
+		{name: "add-tag alias", flags: map[string]string{"add-tag": "b,a"}, wantAdd: []string{"a", "b"}},
+		{name: "remove-tags", flags: map[string]string{"remove-tags": "b,a"}, wantRemove: []string{"a", "b"}},
+		{name: "remove-tag alias", flags: map[string]string{"remove-tag": "b,a"}, wantRemove: []string{"a", "b"}},
+		{
+			name:       "aliases combined",
+			flags:      map[string]string{"add-tag": "a", "remove-tag": "b"},
+			wantAdd:    []string{"a"},
+			wantRemove: []string{"b"},
+		},
 	}
-	want := []string{"cli", "wip"}
-	if !sliceEqual(*intent.tagsReplace, want) {
-		t.Errorf("tagsReplace = %v, want %v", *intent.tagsReplace, want)
-	}
-}
-
-func TestEditIntent_TagsPreferredOverTag(t *testing.T) {
-	// Both flags simultaneously is rejected by cobra's mutual exclusion
-	// at the command level. At the buildIntent layer (called only after
-	// flag parsing succeeds), only one of them can be Changed, but we
-	// guard the read order: --tags wins if set, --tag otherwise.
-	intent := buildIntent(makeEditCmdWith(t, map[string]string{"tags": "real"}))
-	if intent.tagsReplace == nil {
-		t.Fatalf("expected tagsReplace from --tags, got nil")
-	}
-	if !sliceEqual(*intent.tagsReplace, []string{"real"}) {
-		t.Errorf("tagsReplace = %v, want [real]", *intent.tagsReplace)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			intent := buildIntent(makeEditCmdWith(t, tt.flags))
+			switch {
+			case tt.wantReplace == nil && intent.tagsReplace != nil:
+				t.Errorf("tagsReplace = %v, want nil", *intent.tagsReplace)
+			case tt.wantReplace != nil && intent.tagsReplace == nil:
+				t.Errorf("tagsReplace = nil, want %v", *tt.wantReplace)
+			case tt.wantReplace != nil && !sliceEqual(*intent.tagsReplace, *tt.wantReplace):
+				t.Errorf("tagsReplace = %v, want %v", *intent.tagsReplace, *tt.wantReplace)
+			}
+			if !sliceEqual(intent.tagsAdd, tt.wantAdd) {
+				t.Errorf("tagsAdd = %v, want %v", intent.tagsAdd, tt.wantAdd)
+			}
+			if !sliceEqual(intent.tagsRemove, tt.wantRemove) {
+				t.Errorf("tagsRemove = %v, want %v", intent.tagsRemove, tt.wantRemove)
+			}
+		})
 	}
 }
 
@@ -854,10 +872,7 @@ func makeEditCmdWith(t *testing.T, set map[string]string) *cobra.Command {
 	t.Helper()
 	c := &cobra.Command{Use: "edit"}
 	c.Flags().String("title", "", "")
-	c.Flags().String("tags", "", "")
-	c.Flags().String("tag", "", "")
-	c.Flags().String("add-tags", "", "")
-	c.Flags().String("remove-tags", "", "")
+	registerEditTagFlags(c)
 	c.Flags().Bool("force", false, "")
 	c.Flags().Bool("dry-run", false, "")
 	for name, value := range set {
@@ -866,4 +881,137 @@ func makeEditCmdWith(t *testing.T, set map[string]string) *cobra.Command {
 		}
 	}
 	return c
+}
+
+func TestEdit_FlagConflicts(t *testing.T) {
+	cfgPath, _ := newCurrentDefaultFixture(t)
+	const cobraExclusive = "none of the others can be"
+	const replaceConflict = "--set-tags cannot be combined with --add-tags or --remove-tags"
+	tests := []struct {
+		name    string
+		flags   []string
+		wantErr string
+	}{
+		{name: "set-tags + tags", flags: []string{"--set-tags", "a", "--tags", "b"}, wantErr: cobraExclusive},
+		{name: "add-tags + add-tag", flags: []string{"--add-tags", "a", "--add-tag", "b"}, wantErr: cobraExclusive},
+		{name: "remove-tags + remove-tag", flags: []string{"--remove-tags", "a", "--remove-tag", "b"}, wantErr: cobraExclusive},
+		{name: "set-tags + add-tags", flags: []string{"--set-tags", "a", "--add-tags", "b"}, wantErr: replaceConflict},
+		{name: "set-tags + add-tag", flags: []string{"--set-tags", "a", "--add-tag", "b"}, wantErr: replaceConflict},
+		{name: "set-tags + remove-tag", flags: []string{"--set-tags", "a", "--remove-tag", "b"}, wantErr: replaceConflict},
+		{name: "tags + add-tags", flags: []string{"--tags", "a", "--add-tags", "b"}, wantErr: replaceConflict},
+		{name: "removed --tag", flags: []string{"--tag", "a"}, wantErr: "unknown flag: --tag"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append([]string{"edit", "--config", cfgPath, "p20260101a"}, tt.flags...)
+			_, _, err := runCommandCapture(t, editCmd, args)
+			if err == nil {
+				t.Fatal("expected an error, got nil")
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("error = %q, want it to contain %q", err.Error(), tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestEdit_TagFlagsEndToEnd(t *testing.T) {
+	tests := []struct {
+		name     string
+		flags    []string
+		wantTags []string // fixture starts with [cli]
+	}{
+		{name: "set-tags replaces", flags: []string{"--set-tags", "x,y"}, wantTags: []string{"x", "y"}},
+		{name: "set-tags empty clears", flags: []string{"--set-tags", ""}, wantTags: []string{}},
+		{name: "deprecated tags replaces", flags: []string{"--tags", "x"}, wantTags: []string{"x"}},
+		{name: "add-tag alias", flags: []string{"--add-tag", "x,y"}, wantTags: []string{"cli", "x", "y"}},
+		{name: "remove-tag alias", flags: []string{"--remove-tag", "cli"}, wantTags: []string{}},
+		{name: "add-tag + remove-tags", flags: []string{"--add-tag", "x", "--remove-tags", "cli"}, wantTags: []string{"x"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfgPath, _ := newCurrentDefaultFixture(t)
+			args := append([]string{"edit", "--config", cfgPath, "p20260101a", "--json"}, tt.flags...)
+			out, _, err := runCommandCapture(t, editCmd, args)
+			if err != nil {
+				t.Fatalf("edit: %v", err)
+			}
+			var env Envelope[editResult]
+			if err := json.Unmarshal([]byte(out), &env); err != nil {
+				t.Fatalf("stdout is not a JSON envelope: %v\n%s", err, out)
+			}
+			if len(env.Results) != 1 {
+				t.Fatalf("results = %d, want 1: %s", len(env.Results), out)
+			}
+			if !sliceEqual(env.Results[0].Tags, tt.wantTags) {
+				t.Errorf("tags = %v, want %v", env.Results[0].Tags, tt.wantTags)
+			}
+		})
+	}
+}
+
+// The deprecation notice for --tags must go to stderr so that --json and
+// --jsonl stdout stays parseable.
+func TestEdit_DeprecatedTagsNoticeOnStderr(t *testing.T) {
+	const notice = "Flag --tags has been deprecated, use --set-tags instead"
+	tests := []struct {
+		name string
+		flag string
+	}{
+		{name: "json", flag: "--json"},
+		{name: "jsonl", flag: "--jsonl"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfgPath, _ := newCurrentDefaultFixture(t)
+			out, errOut, err := runCommandCapture(t, editCmd,
+				[]string{"edit", "--config", cfgPath, "p20260101a", "--tags", "x", tt.flag})
+			if err != nil {
+				t.Fatalf("edit --tags: %v", err)
+			}
+			if !strings.Contains(errOut, notice) {
+				t.Errorf("stderr lacks deprecation notice: %q", errOut)
+			}
+			if strings.Contains(out, "deprecated") {
+				t.Errorf("deprecation notice leaked to stdout: %q", out)
+			}
+			for _, line := range splitNonEmpty(out) {
+				if tt.flag == "--json" {
+					line = out
+				}
+				if !json.Valid([]byte(line)) {
+					t.Errorf("stdout is not valid JSON: %q", line)
+				}
+			}
+		})
+	}
+
+	t.Run("set-tags prints no notice", func(t *testing.T) {
+		cfgPath, _ := newCurrentDefaultFixture(t)
+		_, errOut, err := runCommandCapture(t, editCmd,
+			[]string{"edit", "--config", cfgPath, "p20260101a", "--set-tags", "x", "--json"})
+		if err != nil {
+			t.Fatalf("edit --set-tags: %v", err)
+		}
+		if strings.Contains(errOut, "deprecated") {
+			t.Errorf("unexpected deprecation notice: %q", errOut)
+		}
+	})
+}
+
+func TestEdit_HelpNamesCanonicalFlags(t *testing.T) {
+	out, _, err := runCommandCapture(t, editCmd, []string{"edit", "--help"})
+	if err != nil {
+		t.Fatalf("edit --help: %v", err)
+	}
+	for _, want := range []string{"--set-tags string", "--add-tag string", "--remove-tag string", "--add-tags string", "--remove-tags string"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("edit help lacks %q:\n%s", want, out)
+		}
+	}
+	for _, unwanted := range []string{"--tags string", "--tag string"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("edit help lists %q:\n%s", unwanted, out)
+		}
+	}
 }

@@ -73,12 +73,12 @@ func runNewCommand(t *testing.T, args []string) (string, error) {
 	return string(buf), execErr
 }
 
-func TestNew_TagAlias(t *testing.T) {
+func TestNew_Tags(t *testing.T) {
 	cfgPath := newNewTestConfig(t)
 
-	out, err := runNewCommand(t, []string{"new", "--config", cfgPath, "--title", "Alias", "--tag", "wip,cli"})
+	out, err := runNewCommand(t, []string{"new", "--config", cfgPath, "--title", "Tagged", "--tags", "wip,cli"})
 	if err != nil {
-		t.Fatalf("new --tag: %v", err)
+		t.Fatalf("new --tags: %v", err)
 	}
 	parts := strings.SplitN(strings.TrimRight(out, "\n"), "\t", 2)
 	if len(parts) != 2 {
@@ -86,10 +86,12 @@ func TestNew_TagAlias(t *testing.T) {
 	}
 	id := parts[0]
 
-	// Find a config to load and confirm the snapshot's tags.
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		t.Fatalf("load config: %v", err)
+	}
+	if want := filepath.Join(cfg.ProjectsFolder, id); parts[1] != want {
+		t.Errorf("path = %q, want %q", parts[1], want)
 	}
 	snaps, err := metadata.ReadSnapshots(cfg.MetadataDir(id))
 	if err != nil {
@@ -105,14 +107,28 @@ func TestNew_TagAlias(t *testing.T) {
 	}
 }
 
-func TestNew_TagsTagMutuallyExclusive(t *testing.T) {
+// The deprecated --tag alias was removed in 0.14.
+func TestNew_TagFlagRemoved(t *testing.T) {
 	cfgPath := newNewTestConfig(t)
-	_, err := runNewCommand(t, []string{"new", "--config", cfgPath, "--title", "X", "--tags", "a", "--tag", "b"})
-	if err == nil {
-		t.Fatal("expected mutual-exclusion error, got nil")
+	_, err := runNewCommand(t, []string{"new", "--config", cfgPath, "--title", "X", "--tag", "b"})
+	if err == nil || !strings.Contains(err.Error(), "unknown flag: --tag") {
+		t.Fatalf("expected unknown flag error, got %v", err)
 	}
-	if !strings.Contains(err.Error(), "none of the others can be") {
-		t.Errorf("error %q is not cobra's mutual-exclusion error", err.Error())
+	assertNoProjectFolders(t, cfgPath)
+}
+
+func TestNew_HelpDescribesOutputAndTags(t *testing.T) {
+	out, _, err := runCommandCapture(t, newCmd, []string{"new", "--help"})
+	if err != nil {
+		t.Fatalf("new --help: %v", err)
+	}
+	for _, want := range []string{"<id><TAB><path>", "canonical form", "file name", conceptsPointer} {
+		if !strings.Contains(out, want) {
+			t.Errorf("new help lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "--tag ") {
+		t.Errorf("new help still lists --tag:\n%s", out)
 	}
 }
 
