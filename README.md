@@ -7,6 +7,24 @@ tags: [cli, cross-platform, focus, golang, links, metadata, programming, project
 
 Projector is a cross-platform CLI tool for managing project folders, their metadata, and links.
 
+It keeps every project at a permanent address; everything else may change:
+
+- A project is any self-contained piece of work, big or tiny: a website, a
+  router setup, research for a birthday gift.
+- Each project has a permanent, creation-ordered ID (e.g. `p20001231a`). Use it
+  to refer to the project anywhere: docs, comments, notes, chats.
+- Each project lives in a folder named by its ID, in one flat projects folder
+  per machine. Folders are never renamed, moved or nested, so relative paths
+  between projects stay valid and one project can symlink another.
+- Titles and tags live in a separate metadata folder that merges across
+  machines, so a project can be known here while its folder is elsewhere.
+- The links folder is a derived view, mostly for people: a topic tree you
+  build, which `prj link` fills with links according to tags.
+
+The tool explains itself: `prj --help` carries this summary, and
+`prj help concepts` has the full picture, including advice on titles and tags
+and defaults for AI agents working with your projects.
+
 ## Install
 
 ### Quick install (Linux, macOS, FreeBSD)
@@ -100,12 +118,14 @@ prj list moto bike scooter  # multiple terms: match any (OR logic)
 prj list --local            # only projects with a local folder (the default)
 prj list --missing          # only metadata-only projects (not present locally)
 prj list --all              # everything: local, metadata-only, and hidden
-prj list --no-hide          # include projects hidden by hide_tags
+prj list --no-hide          # include projects hidden by list_hide_tags
 prj list -f json            # JSON array
 prj list -f jsonl           # one JSON object per line
 prj list --json             # shorthand for -f json
 prj list --jsonl            # shorthand for -f jsonl
 prj list --tags wip,cli     # filter by tags (AND logic)
+prj list --last 5           # the five newest (after hiding and filtering)
+prj list --tags wip --last 3  # the three newest wip projects
 prj list -q zfs             # same as a positional term (compatibility alias)
 prj list -- -foo            # search a term that starts with a dash
 ```
@@ -114,18 +134,18 @@ Query terms are case-insensitive substrings matched against ID, title, and
 tags; a project is shown if any term matches. Terms combine with `--tags`
 using AND logic. To search metadata-only projects too, use `prj find`.
 
-The legacy `--tag` flag remains as a deprecated alias for `--tags` for
-one release; it accepts the same comma-separated syntax and is no longer
-repeatable.
+`--last <N>` keeps only the N most recent projects that are left after
+hiding and filtering, still printed oldest first. Recency is the creation
+order encoded in project IDs.
 
 #### Hidden projects
 
-Projects tagged with any tag in the [`hide_tags`](#config) config key are
+Projects tagged with any tag in the [`list_hide_tags`](#config) config key are
 hidden from `prj list`, `prj find`, and `prj last`. Commands that take a
 project ID (`info`, `path`, `edit`, `link`, …) are not affected.
 
 ```bash
-prj config set hide_tags archived,done
+prj config set list_hide_tags archived,done
 prj list                    # archived and done projects are hidden
 prj list --no-hide          # show them (still local only)
 prj list --tags archived    # explicit --tags lifts hiding for the tags it names
@@ -135,7 +155,7 @@ prj list --all              # everything, hidden included
 `--tags` lifts hiding only for the tags it names: `--tags cli` still hides
 a project tagged `archived,cli`. Query terms never lift hiding. When
 projects were hidden and stderr is a terminal, a hint such as
-`2 project(s) hidden by hide_tags; use --no-hide to show them` is printed
+`2 project(s) hidden by list_hide_tags; use --no-hide to show them` is printed
 to stderr after the output, so stdout stays clean for JSON and templates.
 
 #### Output formats
@@ -256,9 +276,10 @@ prj find moto bike scooter  # multiple terms: match any (OR logic)
 prj find zfs --tags wip     # tags AND with the query
 prj find --tags wip         # tags only, across all projects
 prj find zfs -f jsonl       # same output formats as list
+prj find zfs --last 1        # the newest match
 prj find zfs --local        # only projects with a local folder
 prj find zfs --missing      # only metadata-only projects
-prj find zfs --no-hide      # include projects hidden by hide_tags
+prj find zfs --no-hide      # include projects hidden by list_hide_tags
 prj find zfs --all          # same as --no-hide here (find already searches local and metadata-only)
 ```
 
@@ -268,20 +289,22 @@ search never misses a project just because its folder isn't on this
 machine. Non-local hits are marked in the default output format. At least
 one query term or `--tags` is required.
 
-Projects tagged with a `hide_tags` tag are hidden, as in `prj list` (see
+Projects tagged with a `list_hide_tags` tag are hidden, as in `prj list` (see
 [Hidden projects](#hidden-projects)): `--no-hide` or `--all` shows them, and
 `--tags` lifts hiding for the tags it names. `--local` and `--missing`
 narrow the search by presence.
 
 ### `prj last [<N>]`
 
-List the N most recent projects (default 1), oldest first.
+List the N most recent projects (default 1), oldest first. It is an alias
+of `prj list --last N`; to combine recency with query terms or `--tags`, use
+`prj list --last` or `prj find --last`.
 
 ```bash
 prj last                    # the newest local project
 prj last 5                  # the five newest
 prj last 5 --missing        # the five newest metadata-only projects
-prj last 5 --no-hide        # include projects hidden by hide_tags
+prj last 5 --no-hide        # include projects hidden by list_hide_tags
 prj last 5 -a               # everything: local, metadata-only, and hidden
 prj last 5 --json           # same output formats as list
 ```
@@ -331,18 +354,20 @@ Edit project metadata (title and/or tags). Accepts one or more IDs.
 
 ```bash
 prj edit prj20260402a --title "New Title"           # set title
-prj edit prj20260402a --tags "cli,golang"           # replace all tags
+prj edit prj20260402a --set-tags "cli,golang"       # replace all tags
 prj edit prj20260402a --add-tags "new-tag"          # add to existing tags
 prj edit prj20260402a --remove-tags "old-tag"       # remove specific tags
-prj edit prj20260402a --title "" --tags ""          # clear title and tags
+prj edit prj20260402a --title "" --set-tags ""      # clear title and tags
 prj edit current --add-tags "wip"                   # edit project in cwd
 prj edit --add-tags "wip"                           # same: no ID means project in cwd
 prj edit prj20260402a prj20260403b --add-tags wip   # bulk: same edit on many
 prj edit prj20260402a --add-tags wip --dry-run      # preview without writing
 ```
 
-`--tags` and `--add-tags`/`--remove-tags` are mutually exclusive.
-All tag operations (`--tags`, `--add-tags`, `--remove-tags`) apply to every ID
+`--set-tags` and `--add-tags`/`--remove-tags` are mutually exclusive.
+`--add-tag` and `--remove-tag` are accepted as aliases of the plural flags.
+`--tags` is a deprecated alias of `--set-tags` and prints a notice on stderr.
+All tag operations (`--set-tags`, `--add-tags`, `--remove-tags`) apply to every ID
 when multiple are given; only `--title` is rejected in bulk mode.
 `current` is single-ID only. Duplicate IDs are deduped to one operation.
 
@@ -352,7 +377,7 @@ and `no changes` to stderr when nothing changed.
 
 Register a project that exists on another machine but not on this one:
 ```bash
-prj edit prj20250101a --force --title "Remote Project" --tags "infra"
+prj edit prj20250101a --force --title "Remote Project" --set-tags "infra"
 ```
 
 `--force` creates metadata for a project even if its folder is not
@@ -465,14 +490,16 @@ Pass `--jsonl` for line-oriented output: one JSON record per project on
 stdout, plus one `{"id":"…","error":{"code":"…","reason":"…"}}` line per
 per-ID failure. Mutually exclusive with `--json`.
 
-### `prj link [project-id]`
+### `prj link [<project-id>...]`
 
 Sync project links in a user-organized folder tree.
 
 ```bash
 prj link                    # sync all projects
 prj link prj20260402a         # sync one project only
-prj link current            # sync project in cwd
+prj link prj20260402a prj20260403b  # sync several projects
+prj link current            # sync project in cwd (single ID only)
+prj link prj20260402a --json  # machine-readable result
 prj link --dry-run          # preview changes
 prj link --verbose          # include unchanged links in output
 prj link --all              # include metadata-only projects
@@ -486,9 +513,21 @@ that match its tags. Folder names are converted to tags
 (e.g. `"Photo & Video"` becomes two tags: `photo` and `video`; names are
 split on ` & `, lowercased, and spaces become underscores).
 
-A project can appear in multiple folders if several match. If no folder
-matches a project's tags and a fallback folder exists (see `link_sink_name`
-in [Config](#config)), the project is placed there instead.
+A project is linked in the deepest matching folder of every matching
+branch, so it can appear in several places. A subfolder is reached only
+through matching parents: for `Programming/golang/`, tag the project both
+`programming` and `golang`. If no folder matches a project's tags and a
+fallback folder exists (see `link_sink_name` in [Config](#config)), the
+project is placed there instead.
+
+Tags listed in `link_exclusive_tags` make their folders exclusive. With
+`prj config set link_exclusive_tags archived` and an `Archived/` folder in
+the tree, a project tagged `archived` is linked only in or below that
+folder and its links elsewhere are removed on the next `prj link`. Without
+such a folder, placement is unchanged.
+
+With several IDs, an invalid or unknown ID is reported per ID, the others
+are still synced, and the exit code is 1.
 
 Output shows what changed:
 ```
@@ -501,6 +540,47 @@ Output shows what changed:
 
 Only links created by Projector are touched. Regular files and directories
 in the link tree are never modified.
+
+#### `--json` and `--jsonl`
+
+`--json` prints the same envelope as `prj edit` and `prj info`, grouped per
+project, plus a `summary`:
+
+```json
+{
+  "error": null,
+  "dry_run": true,
+  "results": [
+    {
+      "id": "prj20260402a",
+      "placed": true,
+      "links": [
+        {"path": "Old/prj (Golang)", "action": "removed"},
+        {"path": "Programming/golang/prj (Golang)", "action": "created"},
+        {"path": "Work/cli/prj (Golang)", "action": "conflict", "detail": "blocked by regular file"}
+      ]
+    }
+  ],
+  "errors": [],
+  "summary": {"created": 1, "removed": 1, "replaced": 0, "conflicts": 1, "unchanged": 0}
+}
+```
+
+- `path` is relative to `links_folder` and always uses `/`. `action` is one
+  of `created`, `removed`, `replaced`, `conflict`, `unchanged`.
+- Unchanged links are listed only with `--verbose`; `summary.unchanged`
+  always counts them.
+- `placed` tells whether the project matched any folder in this run, so a
+  project with nothing to change can be told apart from an unplaced one.
+- `results[]` holds every project with a listed link and every requested ID;
+  with `--warn-unplaced` also every unplaced project.
+- `dry_run` appears only with `--dry-run`; the actions are then previews.
+- Exit code is `1` if `error` is set or `errors[]` is non-empty. Conflicts
+  alone do not fail the command.
+
+`--jsonl` prints one result object per line, then one error line per failed
+ID, without envelope or summary. See
+[docs/link-system.md](docs/link-system.md#json-output) for the error codes.
 
 See [docs/link-system.md](docs/link-system.md) for the full design.
 
@@ -601,7 +681,8 @@ enable additional features.
   "machine_name": "Newton",
   "machine_id": "newton",
   "color": "auto",
-  "hide_tags": ["archived", "done"]
+  "list_hide_tags": ["archived", "done"],
+  "link_exclusive_tags": ["archived"]
 }
 ```
 
@@ -619,7 +700,8 @@ enable additional features.
 | `link_title_format` | Go template for link names. Fields: `{{.Title}}`, `{{.ID}}`. Supports same functions as `list_format` (`date`, `upper`, `lower`, etc.). Old `{token}` syntax is auto-migrated |
 | `list_format` | Default output format for `prj list`: `json`, `jsonl`, or a Go template (e.g. `"{{.ID}}\t{{.Title}}"`). Overridden by `--format` flag |
 | `link_sink_name` | Fallback folder name for projects that match no tag-based folder (empty = disabled) |
-| `hide_tags` | Projects with any of these tags are hidden from `prj list`, `prj find`, and `prj last` unless `--no-hide`, `--all`, or a matching `--tags` is given. Stored as a JSON array; set with a comma-separated list (`prj config set hide_tags archived,done`), clear with `prj config set hide_tags ""`. Tags are lowercased and `#` is stripped. Unset = nothing hidden |
+| `list_hide_tags` | Projects with any of these tags are hidden from `prj list`, `prj find`, and `prj last` unless `--no-hide`, `--all`, or a matching `--tags` is given. Stored as a JSON array; set with a comma-separated list (`prj config set list_hide_tags archived,done`), clear with `prj config set list_hide_tags ""`. Tags are lowercased and `#` is stripped. Unset = nothing hidden. Named `hide_tags` before 0.14; the old key is still read, with a warning, until the next release |
+| `link_exclusive_tags` | Tags whose folders are exclusive in the links tree: a project that lands in or below a folder matching one of these tags is linked only there. Same value format as `list_hide_tags`. Unset = no exclusive folders |
 | `color` | Colored output mode: `auto` (default, on when stdout is a TTY), `always`, or `never`. Overridden per-invocation by the global `--color=auto\|always\|never` flag; the global `--no-color` flag overrides both. Precedence: `--no-color` → `--color` → this config field → TTY auto-detect |
 
 ## Metadata

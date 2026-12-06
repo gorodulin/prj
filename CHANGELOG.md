@@ -5,6 +5,51 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.14.0] - 2026-12-06
+
+### Added
+- The idea behind the tool is now in the tool. `prj --help` opens with a
+  short summary (permanent IDs, flat projects folder, separate metadata,
+  links as a derived view), and the new `prj help concepts` topic explains
+  it in full, with advice on titles and tags and defaults for AI agents.
+  Every help output ends with a pointer to it. The example ID in help
+  follows the configured `project_id_type` and `project_id_prefix`.
+- `--last <N>` on `prj list` and `prj find` keeps the N most recent projects
+  left after hiding and filtering (`prj list --tags wip --last 3`).
+- `link_exclusive_tags` config key: a project that lands in or below a links
+  folder matching one of these tags (e.g. `Archived/`) is linked only there.
+- `prj link` accepts several project IDs. An invalid or unknown ID is
+  reported per ID, the others are still synced, and the exit code is 1.
+- `prj link --json` and `--jsonl`: per-project results (`placed`, and each
+  link's `path`, `action`, `detail`) with a `summary`, in the envelope used
+  by `prj edit` and `prj info`.
+- `prj edit --set-tags` replaces all tags. `--add-tag` and `--remove-tag`
+  are accepted as aliases of `--add-tags` and `--remove-tags`.
+- `prj link --help` and `prj new --help` describe what the commands do.
+
+### Changed
+- The `hide_tags` config key is renamed to `list_hide_tags`. The old key is
+  still read, with a warning on stderr, and is removed from the file when
+  the new one is set. Run `prj config set list_hide_tags <tags>` to migrate.
+- `prj last [<N>]` is now an alias of `prj list --last N`; its output is
+  unchanged.
+- `prj link <id>` for an ID that has neither a project folder nor metadata
+  is now an `unknown_id` error. It used to remove that ID's leftover links;
+  a full `prj link` still does.
+- `prj new` rejects positional arguments.
+
+### Deprecated
+- `prj edit --tags`: use `--set-tags`. The old flag still works and prints a
+  notice on stderr.
+- The `hide_tags` config key (see above). Support will be removed in the
+  next release.
+
+### Removed
+- The deprecated `--tag` flag on `prj list`, `prj new`, and `prj edit`.
+
+### Fixed
+- `prj --help --config <file>` no longer fails with an unknown-command error.
+
 ## [0.13.0] - 2026-10-25
 
 ### Added
