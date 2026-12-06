@@ -19,11 +19,22 @@ Goals:
 ## Command
 
 ```
-prj link [project-id] [flags]
+prj link [<project-id>...] [flags]
 ```
 
-No arguments: sync all projects. One argument: sync that project only
-(full reconcile — remove stale + create new).
+No arguments: sync all projects. One or more IDs: sync only those
+projects (full reconcile for each — remove stale + create new); links of
+other projects are not looked at.
+
+Rules for IDs (same as `prj info` / `prj edit`):
+
+- `current` (the project containing the working directory) is allowed
+  only as the single ID.
+- Duplicate IDs are processed once.
+- An ID with an invalid format, or an unknown ID (valid format, but no
+  project folder and no metadata), is a per-ID error. The remaining IDs
+  are still processed and the command exits 1 at the end. If no ID is
+  usable, nothing is synced (there is no fall back to "all").
 
 ### Flags
 
@@ -34,6 +45,10 @@ No arguments: sync all projects. One argument: sync that project only
 | `--kind <type>` | Override `link_kind` from config |
 | `--warn-unplaced` | List projects that got no placement (not even sink) |
 | `--all`, `-a` | Include metadata-only projects (not present locally) |
+| `--json` | Machine-readable output: one JSON envelope (see [JSON output](#json-output)) |
+| `--jsonl` | Machine-readable output: one JSON line per project |
+
+`--json` and `--jsonl` are mutually exclusive.
 
 ### Output
 
@@ -49,6 +64,68 @@ Changes only by default. One line per action:
 ```
 
 Exit 0 on success, 1 on error. Conflicts are warnings, not errors.
+Conflicts, the `--warn-unplaced` list and per-ID errors
+(`Error: <id>: <reason>`) go to stderr.
+
+### JSON output
+
+`--json` prints a single envelope, in the same family as
+`prj info --json` and `prj edit --json`, with links grouped per project:
+
+```json
+{"error": null, "dry_run": true,
+ "results": [{"id": "p20260402a", "placed": true,
+              "links": [{"path": "Old/p20260402a prj", "action": "removed"},
+                        {"path": "Programming/golang/p20260402a prj", "action": "created"},
+                        {"path": "Work/cli/p20260402a prj", "action": "conflict", "detail": "blocked by regular file"}]}],
+ "errors": [{"id": "p20991231a", "code": "unknown_id", "reason": "project \"p20991231a\" not found"}],
+ "summary": {"created": 1, "removed": 1, "replaced": 0, "conflicts": 1, "unchanged": 0}}
+```
+
+- `error` — `null`, or `{code, reason}` when the invocation as a whole
+  failed; `results` and `errors` are then empty and the summary is zero.
+- `dry_run` — present (and `true`) only with `--dry-run`. The action
+  words are the same as in a real run.
+- `results[]` — one entry per project, sorted by project ID in creation
+  order. It holds every project with at least one listed link, every
+  explicitly requested ID (possibly with empty `links`), and with
+  `--warn-unplaced` every unplaced project. A stale link whose project is
+  not otherwise part of the run (deleted project, metadata-only project
+  without `--all`) gets an entry under its project ID.
+  - `placed` — the project has at least one desired placement in this run.
+  - `links[]` — sorted by `path`. `path` is relative to `links_folder`,
+    always `/`-separated; for a replace with rename it is the new path.
+    `action` is one of `created`, `removed`, `replaced`, `conflict`,
+    `unchanged`. `detail` is present only when there is one (replace
+    reason, conflict reason). `unchanged` links are listed only with
+    `--verbose`.
+- `errors[]` — per-ID failures: `{id, code, reason}`.
+- `summary` — action counts over the whole run. `unchanged` is always
+  counted, also without `--verbose`.
+
+`--jsonl` prints one result object per line (same shape as an element of
+`results`), followed by one line per failed ID:
+`{"id": "...", "error": {"code": "...", "reason": "..."}}`. There is no
+envelope and no summary. An invocation failure is a single error line
+with an empty `id`.
+
+In both modes nothing human-readable is written to stdout and conflicts
+are not echoed to stderr. Exit code is 1 when `error` is set or `errors`
+is non-empty; conflicts alone still exit 0.
+
+Error codes:
+
+| Code | Where | Meaning |
+|---|---|---|
+| `config_load_failed` | `error` | Config unreadable, or `links_folder` / `projects_folder` not set |
+| `invalid_link_kind` | `error` | Unknown `--kind` or `link_kind` |
+| `project_scan_failed` | `error` | Cannot list project or metadata folders |
+| `links_scan_failed` | `error` | Cannot read the links folder |
+| `apply_failed` | `error` | Creating or removing a link failed (earlier actions may already be applied) |
+| `unknown_id` | `error` | `current` given, but the working directory is not inside a project |
+| `unknown_id` | `errors[]` | Valid ID format, but no project folder and no metadata |
+| `invalid_id_format` | `errors[]` | ID does not match `project_id_type` |
+| `current_unsupported_in_bulk` | `errors[]` | `current` used together with other IDs |
 
 ## Config
 
@@ -57,7 +134,8 @@ Exit 0 on success, 1 on error. Conflicts are warnings, not errors.
   "links_folder": "/Users/.../Links",
   "link_kind": "symlink",
   "link_title_format": "{{.Title}}",
-  "link_sink_name": "_misc"
+  "link_sink_name": "_misc",
+  "link_exclusive_tags": ["archived"]
 }
 ```
 
@@ -67,6 +145,7 @@ Exit 0 on success, 1 on error. Conflicts are warnings, not errors.
 | `link_kind` | OS default (see below) | Link type: `symlink`, `finder-alias` (macOS), `junction` (Windows) |
 | `link_title_format` | `{{.Title}}` | Go template for link names. Fields: `.Title`, `.ID`. Supports functions: `date`, `upper`, `lower`, `join`. Old `{token}` syntax is auto-migrated |
 | `link_sink_name` | (empty = disabled) | Name of sink folders in the tree |
+| `link_exclusive_tags` | (empty = disabled) | Tags whose folders take a project exclusively (see [Exclusive tags](#exclusive-tags)) |
 
 ## Link kinds
 
@@ -224,6 +303,49 @@ that tag is ignored during matching. Prevents gaming (tagging a project
 Unmatched/tagless projects get no links. Folders where no children
 match become targets themselves (no redirection).
 
+### Exclusive tags
+
+By default a project appears in every matching branch. For some tags
+that is not wanted: an archived project should sit in `Archived/` and
+disappear from `Programming/golang/`. `link_exclusive_tags` (e.g.
+`["archived"]`) lists such tags.
+
+The rule is a filter applied after the normal placement targets are
+computed:
+
+- A folder is **exclusive for a project** when one of its derived tags
+  is in `link_exclusive_tags` *and* among the project's tags.
+- A target **passes through** an exclusive folder when some folder on
+  its path from the links root down to the target itself (inclusive) is
+  exclusive for the project. A sink folder below an exclusive folder
+  counts.
+- If at least one target passes through an exclusive folder, only such
+  targets are kept. If none does, placement is unchanged.
+
+With `link_exclusive_tags: ["archived"]`:
+
+| Project tags | Tree | Linked in |
+|---|---|---|
+| `archived, programming, golang` | `Archived/`, `Programming/golang/` | `Archived/` |
+| `archived, programming, golang` | `Archived/golang/`, `Programming/golang/` | `Archived/golang/` |
+| `archived, programming, golang, work, cli` | `Programming/golang/archived/`, `Work/cli/` | `Programming/golang/archived/` |
+| `archived, programming, golang` | `Programming/golang/` | `Programming/golang/` (no exclusive folder) |
+| `programming, golang` | `Archived/`, `Programming/golang/` | `Programming/golang/` (tag not on project) |
+
+Notes:
+
+- The exclusive folder still has to be reached the normal way (through
+  matching parents). `Old/archived/` does nothing for a project that is
+  not tagged `old`.
+- Several targets can pass through exclusive folders (e.g.
+  `Archived/golang/` and `Archived/cli/`); all of them are kept.
+- A multi-tag folder (`Archived & Done`) is exclusive only for projects
+  carrying the exclusive tag; a project matching it through `done` alone
+  is placed normally.
+- The root sink is only used when nothing matched, so it is unaffected.
+- On the next `prj link` after tagging a project `archived`, its links
+  in the other branches are removed as stale — nothing special is needed.
+
 ### Algorithm invariants
 
 1. **Deepest match**: always return the deepest folder where matching
@@ -233,6 +355,9 @@ match become targets themselves (no redirection).
 4. **Root exclusion**: root is never a placement target
 5. **Sink atomicity**: either found targets OR sink, never both
 6. **Deterministic**: same tags + same tree = same placements, always
+7. **Exclusive filter only narrows**: exclusive tags never add a target
+   and never leave a placed project without one; they keep a non-empty
+   subset of the normal targets
 
 ## Link naming
 
@@ -333,9 +458,10 @@ intentional placeholders.
 ### Layer 1: Placement algorithm (pure logic)
 
 Go table-driven tests with a tree builder DSL. No filesystem. Tests
-build in-memory trees and assert placements. ~21 scenarios covering:
+build in-memory trees and assert placements. ~35 scenarios covering:
 single/multi branch, deepest match, sink at branch/root, sink tag
-stripping, tagless projects, OR semantics, inaccessible branches.
+stripping, tagless projects, OR semantics, inaccessible branches,
+exclusive tags.
 
 ### Layer 2: Naming + sanitization (pure logic)
 
@@ -347,13 +473,21 @@ names, UTF-8 truncation), and sanitize-to-empty fallback.
 
 Go tests with `t.TempDir()` and real symlinks. Covers: managed link
 detection, foreign link/file ignoring, broken symlinks, nested depths,
-filter by project ID, NFD/NFC Unicode normalization, reconciliation
-matrix (create/remove/replace/conflict/skip), parent dir creation.
+filter by a set of project IDs, NFD/NFC Unicode normalization,
+reconciliation matrix (create/remove/replace/conflict/skip), parent dir
+creation.
 
 ### Layer 4: Tree building (filesystem)
 
 Tests `BuildTree` with real directory structures. Verifies hidden dir
 skipping, file ignoring, tag derivation, path assignment.
+
+### Layer 5: Command (filesystem)
+
+`cmd/link_test.go` drives the plan/apply/report steps of `prj link`
+against temp folders: several IDs, per-ID errors, `--all`, exclusive
+tags end to end, and the exact JSON / JSONL documents including
+dry-run.
 
 ## Deferred work
 

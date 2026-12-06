@@ -19,10 +19,11 @@ type ManagedLink struct {
 // ScanManagedLinks walks the link tree and returns all links whose target
 // resolves into projectsFolder/<valid-id>.
 //
-// filterID restricts results to links targeting that project (empty = all).
+// filterIDs restricts results to links targeting those projects (nil or
+// empty = all).
 // Regular files, directories, and links pointing outside projectsFolder
 // are silently ignored.
-func ScanManagedLinks(linksRoot, projectsFolder, idFormat, idPrefix, filterID string) ([]ManagedLink, error) {
+func ScanManagedLinks(linksRoot, projectsFolder, idFormat, idPrefix string, filterIDs map[string]bool) ([]ManagedLink, error) {
 	var managed []ManagedLink
 
 	err := filepath.WalkDir(linksRoot, func(path string, d os.DirEntry, err error) error {
@@ -48,7 +49,7 @@ func ScanManagedLinks(linksRoot, projectsFolder, idFormat, idPrefix, filterID st
 			return nil
 		}
 
-		if filterID != "" && ml.ProjectID != filterID {
+		if len(filterIDs) > 0 && !filterIDs[ml.ProjectID] {
 			return nil
 		}
 
