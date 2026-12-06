@@ -15,6 +15,17 @@ import (
 var newCmd = &cobra.Command{
 	Use:   "new",
 	Short: "Create a new project",
+	Long: `Create a new project: an empty folder named by a freshly generated ID in
+the projects folder, plus a metadata record when --title or --tags is given.
+--readme also writes a README.md with the title and tags as front matter.
+
+Prints <id><TAB><path>, e.g.: id=$(prj new --title "Experiment" | cut -f1)
+
+Prefer a title that works as a file name (it becomes the link name). Tags
+should repeat the title's meaningful words in canonical form ("motorcycle",
+not "Motorcycles"); prefer tags that similar projects already use (check
+with "prj find"). Then run "prj link <id>" to place the project in the
+links tree.`,
 	RunE:  runNew,
 }
 
@@ -22,10 +33,7 @@ func init() {
 	rootCmd.AddCommand(newCmd)
 	newCmd.Flags().String("title", "", "project title")
 	newCmd.Flags().String("tags", "", "comma-separated tags")
-	newCmd.Flags().String("tag", "", "deprecated alias for --tags")
-	_ = newCmd.Flags().MarkDeprecated("tag", "use --tags instead")
 	newCmd.Flags().Bool("readme", false, "create README.md with front matter")
-	newCmd.MarkFlagsMutuallyExclusive("tags", "tag")
 }
 
 func runNew(cmd *cobra.Command, args []string) (err error) {
@@ -35,11 +43,7 @@ func runNew(cmd *cobra.Command, args []string) (err error) {
 	}
 
 	title, _ := cmd.Flags().GetString("title")
-	tagsRaw := flagString(cmd, "tags")
-	if !cmd.Flags().Changed("tags") {
-		tagsRaw = flagString(cmd, "tag")
-	}
-	tags := text.ParseTags(tagsRaw)
+	tags := text.ParseTags(flagString(cmd, "tags"))
 	createReadme, _ := cmd.Flags().GetBool("readme")
 	hasTitle := title != ""
 	writeMeta := hasTitle || len(tags) > 0
