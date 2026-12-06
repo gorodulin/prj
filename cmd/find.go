@@ -22,7 +22,7 @@ At least one query term or --tags is required; with --tags alone, every
 project carrying all the given tags is shown.
 
 Use --local or --missing to search only projects with or without a local
-folder. Projects tagged with any tag in the hide_tags config are hidden;
+folder. Projects tagged with any tag in the list_hide_tags config are hidden;
 --no-hide or --all shows them, and --tags lifts hiding for the tags it
 names. Query terms do not lift hiding.`,
 	Args: requireQueryOrTags,
@@ -51,6 +51,8 @@ func runFind(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
+	printConfigWarnings(cfg)
+
 	scope := resolveScope(cmd, presenceAll)
 	formatStr := resolveOutputFormat(cmd, cfg)
 
@@ -69,7 +71,7 @@ func runFind(cmd *cobra.Command, args []string) error {
 	filterTags := text.ParseTags(tagsRaw)
 
 	// Hide before filtering: explicit --tags lift hiding for the tags named.
-	projects, hiddenCount := partitionHidden(projects, scope.activeHideTags(cfg.HideTags), filterTags)
+	projects, hiddenCount := partitionHidden(projects, scope.activeHideTags(cfg.ListHideTags), filterTags)
 	projects = filterProjects(projects, args, filterTags)
 
 	if len(projects) == 0 {

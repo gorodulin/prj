@@ -496,7 +496,7 @@ func TestList_HideTagsJSONStdoutClean(t *testing.T) {
 
 func TestList_AllHiddenMessage(t *testing.T) {
 	cfg, tmp := newEditTestCfg(t)
-	cfg.HideTags = []string{"archived"}
+	cfg.ListHideTags = []string{"archived"}
 	mustMkProjectDir(t, cfg, "p20260101a")
 	mustSeedSnapshot(t, cfg, "p20260101a", []string{"archived"})
 	cfgPath := filepath.Join(tmp, "config.json")
@@ -508,7 +508,7 @@ func TestList_AllHiddenMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if want := "No visible projects. 1 hidden by hide_tags; use --no-hide."; !strings.Contains(out, want) {
+	if want := "No visible projects. 1 hidden by list_hide_tags; use --no-hide."; !strings.Contains(out, want) {
 		t.Errorf("got %q, want %q", out, want)
 	}
 }

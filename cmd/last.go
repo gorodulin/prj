@@ -19,7 +19,7 @@ Recency is the creation order encoded in project IDs, so "prj last 5" shows
 the same projects as "prj list | tail -n 5" in any output format. Only local
 projects are considered unless --missing or --all is given.
 
-Projects tagged with any tag in the hide_tags config are skipped, so the N
+Projects tagged with any tag in the list_hide_tags config are skipped, so the N
 most recent visible projects are shown; --no-hide or --all includes them.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: runLast,
@@ -42,6 +42,8 @@ func runLast(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
+	printConfigWarnings(cfg)
+
 	scope := resolveScope(cmd, presenceLocal)
 	formatStr := resolveOutputFormat(cmd, cfg)
 
@@ -55,7 +57,7 @@ func runLast(cmd *cobra.Command, args []string) error {
 	}
 
 	candidates := ids.byPresence(scope.presence)
-	hideTags := scope.activeHideTags(cfg.HideTags)
+	hideTags := scope.activeHideTags(cfg.ListHideTags)
 
 	var projects []project.Project
 	var hiddenCount int

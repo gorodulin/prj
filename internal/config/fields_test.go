@@ -17,8 +17,8 @@ func TestFieldsCount(t *testing.T) {
 	if len(Fields) > numStructFields {
 		t.Errorf("Fields has %d entries, but Config only has %d fields", len(Fields), numStructFields)
 	}
-	if len(Fields) != 15 {
-		t.Errorf("Fields has %d entries, want 15", len(Fields))
+	if len(Fields) != 16 {
+		t.Errorf("Fields has %d entries, want 16", len(Fields))
 	}
 }
 
@@ -60,7 +60,8 @@ func TestFieldRoundTrip(t *testing.T) {
 		{"machine_name", "laptop"},
 		{"machine_id", "abc123"},
 		{"retention_days", "30"},
-		{"hide_tags", "archived,done"},
+		{"list_hide_tags", "archived,done"},
+		{"link_exclusive_tags", "archived"},
 	}
 
 	for _, tt := range tests {
@@ -133,7 +134,7 @@ func TestHideTagsSetNormalizes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f, _ := FieldByKey("hide_tags")
+			f, _ := FieldByKey("list_hide_tags")
 			var cfg Config
 			if err := f.Set(&cfg, tt.value); err != nil {
 				t.Fatalf("Set: %v", err)
@@ -146,7 +147,7 @@ func TestHideTagsSetNormalizes(t *testing.T) {
 }
 
 // TestSetFieldJSONEncoding checks the raw JSON written for each value shape:
-// plain strings, retention_days as a bare integer, hide_tags as an array.
+// plain strings, retention_days as a bare integer, list_hide_tags as an array.
 func TestSetFieldJSONEncoding(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -156,9 +157,9 @@ func TestSetFieldJSONEncoding(t *testing.T) {
 	}{
 		{"string field", "machine_name", "laptop", `"laptop"`},
 		{"retention_days is an integer", "retention_days", "30", `30`},
-		{"hide_tags is an array", "hide_tags", "done,Archived", `["archived","done"]`},
-		{"hide_tags single tag", "hide_tags", "#retired", `["retired"]`},
-		{"hide_tags blank list", "hide_tags", " , ", `[]`},
+		{"list_hide_tags is an array", "list_hide_tags", "done,Archived", `["archived","done"]`},
+		{"list_hide_tags single tag", "list_hide_tags", "#retired", `["retired"]`},
+		{"list_hide_tags blank list", "list_hide_tags", " , ", `[]`},
 	}
 
 	for _, tt := range tests {
@@ -198,27 +199,27 @@ func TestSetFieldHideTagsRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	os.WriteFile(path, []byte(`{"projects_folder": "/tmp/p"}`), 0644)
 
-	if err := SetField(path, "hide_tags", "retired,Archived,done"); err != nil {
+	if err := SetField(path, "list_hide_tags", "retired,Archived,done"); err != nil {
 		t.Fatalf("SetField: %v", err)
 	}
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	f, _ := FieldByKey("hide_tags")
+	f, _ := FieldByKey("list_hide_tags")
 	if got, want := f.Get(&cfg), "archived,done,retired"; got != want {
 		t.Errorf("Get after SetField = %q, want %q", got, want)
 	}
 
 	// An empty value removes the key.
-	if err := SetField(path, "hide_tags", ""); err != nil {
+	if err := SetField(path, "list_hide_tags", ""); err != nil {
 		t.Fatalf("SetField empty: %v", err)
 	}
 	data, _ := os.ReadFile(path)
 	var raw map[string]json.RawMessage
 	json.Unmarshal(data, &raw)
-	if _, ok := raw["hide_tags"]; ok {
-		t.Error("hide_tags should be removed when set to empty")
+	if _, ok := raw["list_hide_tags"]; ok {
+		t.Error("list_hide_tags should be removed when set to empty")
 	}
 }
 

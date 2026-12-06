@@ -12,7 +12,7 @@ import (
 	"github.com/gorodulin/prj/internal/project"
 )
 
-// newHideTagsTestConfig builds a fixture with hide_tags = archived,done:
+// newHideTagsTestConfig builds a fixture with list_hide_tags = archived,done:
 //
 //	p20260101a  local          cli            visible
 //	p20260102a  local          archived, cli  hidden
@@ -22,7 +22,7 @@ import (
 func newHideTagsTestConfig(t *testing.T) string {
 	t.Helper()
 	cfg, tmp := newEditTestCfg(t)
-	cfg.HideTags = []string{"archived", "done"}
+	cfg.ListHideTags = []string{"archived", "done"}
 	for _, id := range []string{"p20260101a", "p20260102a", "p20260103a"} {
 		mustMkProjectDir(t, cfg, id)
 	}

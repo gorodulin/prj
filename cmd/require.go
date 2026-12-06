@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/gorodulin/prj/internal/config"
@@ -33,4 +34,12 @@ func requireConfig(cfg config.Config, keys ...string) error {
 		fmt.Fprintf(&b, "\n  prj config set %s %s", f.Key, f.Hint)
 	}
 	return fmt.Errorf("%s", b.String())
+}
+
+// printConfigWarnings writes config load warnings (e.g. deprecated keys) to
+// stderr, one per line.
+func printConfigWarnings(cfg config.Config) {
+	for _, w := range cfg.Warnings {
+		fmt.Fprintf(os.Stderr, "Warning: %s\n", w)
+	}
 }

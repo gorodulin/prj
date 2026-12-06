@@ -18,7 +18,7 @@ Query terms are matched as case-insensitive substrings against project ID,
 title, and tags; a project is shown if any term matches (OR logic). Use "--"
 before terms that start with a dash (e.g. prj list -- -foo).
 
-Projects tagged with any tag in the hide_tags config are hidden; --no-hide
+Projects tagged with any tag in the list_hide_tags config are hidden; --no-hide
 or --all shows them, and --tags lifts hiding for the tags it names (e.g.
 --tags archived shows archived projects).`,
 	Args: cobra.ArbitraryArgs,
@@ -41,6 +41,8 @@ func runList(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
+
+	printConfigWarnings(cfg)
 
 	scope := resolveScope(cmd, presenceLocal)
 	formatStr := resolveOutputFormat(cmd, cfg)
@@ -68,7 +70,7 @@ func runList(cmd *cobra.Command, args []string) error {
 	filterTags := text.ParseTags(tagsRaw)
 
 	// Hide before filtering: explicit --tags lift hiding for the tags named.
-	projects, hiddenCount := partitionHidden(projects, scope.activeHideTags(cfg.HideTags), filterTags)
+	projects, hiddenCount := partitionHidden(projects, scope.activeHideTags(cfg.ListHideTags), filterTags)
 	projects = filterProjects(projects, terms, filterTags)
 
 	if len(projects) == 0 {
@@ -92,7 +94,7 @@ func runList(cmd *cobra.Command, args []string) error {
 func printNoProjects(ids idSets, scope listScope, hiddenCount int) {
 	switch {
 	case hiddenCount > 0:
-		fmt.Printf("No visible projects. %d hidden by hide_tags; use --no-hide.\n", hiddenCount)
+		fmt.Printf("No visible projects. %d hidden by list_hide_tags; use --no-hide.\n", hiddenCount)
 	case scope.presence == presenceMissing:
 		fmt.Println("No metadata-only projects found. All projects are available locally.")
 	case scope.presence == presenceLocal && len(ids.all) > 0:

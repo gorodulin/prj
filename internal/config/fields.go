@@ -114,11 +114,17 @@ var Fields = []Field{
 		Get: func(c *Config) string { return c.Color },
 		Set: func(c *Config, v string) error { c.Color = v; return nil },
 	},
-	{
-		// Comma-separated on the CLI, a JSON array in the file.
-		Key: "hide_tags", Hint: "archived,done",
-		Get: func(c *Config) string { return strings.Join(c.HideTags, ",") },
-		Set: func(c *Config, v string) error { c.HideTags = text.ParseTags(v); return nil },
+	tagListField("list_hide_tags", "archived,done", func(c *Config) *[]string { return &c.ListHideTags }),
+	tagListField("link_exclusive_tags", "archived", func(c *Config) *[]string { return &c.LinkExclusiveTags }),
+}
+
+// tagListField builds a field holding a tag list: comma-separated on the
+// CLI, a JSON array in the file.
+func tagListField(key, hint string, ptr func(*Config) *[]string) Field {
+	return Field{
+		Key: key, Hint: hint,
+		Get: func(c *Config) string { return strings.Join(*ptr(c), ",") },
+		Set: func(c *Config, v string) error { *ptr(c) = text.ParseTags(v); return nil },
 		EncodeJSON: func(v string) (json.RawMessage, error) {
 			tags := text.ParseTags(v)
 			if tags == nil {
@@ -126,7 +132,7 @@ var Fields = []Field{
 			}
 			return json.Marshal(tags)
 		},
-	},
+	}
 }
 
 // FieldByKey returns the field with the given JSON key name.

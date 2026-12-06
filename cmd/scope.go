@@ -24,7 +24,7 @@ const (
 // (list, find, last): which projects it shows before query/tag filtering.
 type listScope struct {
 	presence   presence
-	showHidden bool // true when --no-hide or --all lifts hide_tags filtering
+	showHidden bool // true when --no-hide or --all lifts list_hide_tags filtering
 }
 
 // addScopeFlags registers --local, --missing, --all and --no-hide on a
@@ -33,7 +33,7 @@ func addScopeFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool("local", false, "show only projects with a local folder")
 	cmd.Flags().Bool("missing", false, "show only metadata-only projects (not present locally)")
 	cmd.Flags().BoolP("all", "a", false, "show every project: local, metadata-only, and hidden (implies --no-hide)")
-	cmd.Flags().Bool("no-hide", false, "show projects hidden by the hide_tags config")
+	cmd.Flags().Bool("no-hide", false, "show projects hidden by the list_hide_tags config")
 	cmd.MarkFlagsMutuallyExclusive("local", "missing", "all")
 }
 
@@ -108,7 +108,7 @@ func partitionHidden(projects []project.Project, hideTags, explicitTags []string
 	return visible, hiddenCount
 }
 
-// printHiddenHint tells the user that hide_tags filtered out projects. It
+// printHiddenHint tells the user that list_hide_tags filtered out projects. It
 // prints only when something was hidden and w is a terminal, so piped and
 // machine-readable output is never affected. Callers pass os.Stderr.
 func printHiddenHint(w io.Writer, hiddenCount int) {
@@ -118,5 +118,5 @@ func printHiddenHint(w io.Writer, hiddenCount int) {
 	if f, ok := w.(*os.File); !ok || !format.IsTTY(f) {
 		return
 	}
-	fmt.Fprintf(w, "%d project(s) hidden by hide_tags; use --no-hide to show them\n", hiddenCount)
+	fmt.Fprintf(w, "%d project(s) hidden by list_hide_tags; use --no-hide to show them\n", hiddenCount)
 }

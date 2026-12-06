@@ -65,9 +65,32 @@ type Config struct {
 	MachineID       string `json:"machine_id,omitempty"`
 	RetentionDays   int    `json:"retention_days,omitempty"`
 	Color             string `json:"color,omitempty"`
-	HideTags          []string `json:"hide_tags,omitempty"` // projects with any of these tags are hidden from list/find/last
+	ListHideTags      []string `json:"list_hide_tags,omitempty"`      // projects with any of these tags are hidden from list/find/last
+	LinkExclusiveTags []string `json:"link_exclusive_tags,omitempty"` // a placement under a folder matching one of these tags excludes all other placements
+
+	// LegacyHideTags is the pre-0.14 name of list_hide_tags. Load copies it
+	// into ListHideTags when the new key is absent.
+	// TODO(0.15): retire the hide_tags fallback (field, Load branch, SetField
+	// cleanup, LegacyKeyReplacement, and the Warnings entry).
+	LegacyHideTags []string `json:"hide_tags,omitempty"`
+
+	// Warnings collects non-fatal notes from Load (e.g. deprecated keys) for
+	// commands to print on stderr.
+	Warnings []string `json:"-"`
+
 
 	explicitKeys map[string]bool // keys present in the JSON file (not defaults)
+}
+
+// LegacyHideTagsKey is the deprecated pre-0.14 name of list_hide_tags.
+const LegacyHideTagsKey = "hide_tags"
+
+// LegacyKeyReplacement returns the current name of a renamed config key.
+func LegacyKeyReplacement(key string) (string, bool) {
+	if key == LegacyHideTagsKey {
+		return "list_hide_tags", true
+	}
+	return "", false
 }
 
 // IsExplicit reports whether the given JSON key was present in the config file
@@ -137,9 +160,22 @@ func Load(path string) (Config, error) {
 		cfg.ProjectIDPrefix = DefaultProjectIDPrefix
 	}
 
-	// Normalize hide_tags so hand-edited entries ("Archived", "#done")
+	// Deprecated hide_tags: honored only while list_hide_tags is absent.
+	if fileKeys[LegacyHideTagsKey] {
+		if !fileKeys["list_hide_tags"] {
+			cfg.ListHideTags = cfg.LegacyHideTags
+			cfg.explicitKeys["list_hide_tags"] = true
+		}
+		cfg.Warnings = append(cfg.Warnings, fmt.Sprintf(
+			"config key %q is deprecated; run: prj config set list_hide_tags %s",
+			LegacyHideTagsKey, strings.Join(text.NormalizeTags(cfg.LegacyHideTags), ",")))
+	}
+	cfg.LegacyHideTags = nil
+
+	// Normalize tag lists so hand-edited entries ("Archived", "#done")
 	// compare exactly against project tags, which are already normalized.
-	cfg.HideTags = text.NormalizeTags(cfg.HideTags)
+	cfg.ListHideTags = text.NormalizeTags(cfg.ListHideTags)
+	cfg.LinkExclusiveTags = text.NormalizeTags(cfg.LinkExclusiveTags)
 
 	// Default color mode (auto-detect TTY).
 	if cfg.Color == "" {
@@ -283,6 +319,9 @@ func SetField(path, key, value string) error {
 	}
 
 	// Set or remove the key in the raw map.
+	if key == "list_hide_tags" {
+		delete(raw, LegacyHideTagsKey) // setting the new key retires the old one
+	}
 	if value == "" {
 		delete(raw, key)
 	} else {
