@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -121,6 +122,13 @@ func TestLoadLegacyHideTags(t *testing.T) {
 			}
 			if got := len(cfg.Warnings) > 0; got != tt.wantWarning {
 				t.Errorf("warnings = %v, wantWarning %v", cfg.Warnings, tt.wantWarning)
+			}
+			// The advice must name the value in effect, never the ignored one.
+			if tt.wantWarning {
+				wantCmd := `prj config set list_hide_tags "` + strings.Join(tt.want, ",") + `"`
+				if !strings.Contains(cfg.Warnings[0], wantCmd) {
+					t.Errorf("warning %q lacks %q", cfg.Warnings[0], wantCmd)
+				}
 			}
 		})
 	}

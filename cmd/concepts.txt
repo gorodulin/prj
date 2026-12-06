@@ -80,8 +80,8 @@ LINKS: A TOPIC TREE FOR BROWSING
     that name catches the rest: projects that match a folder but none of
     its subfolders, and at the top level, projects that match nothing.
   - link_exclusive_tags (e.g. "archived"): if a project has such a tag and
-    the tree has a folder for it, the project is linked only under that
-    folder and removed from all others.
+    is placed in or below a folder for it, it is linked only there and
+    removed from all other folders.
   - Never create, rename or delete links by hand. Change titles and tags
     with "prj edit", or rearrange the folders, then run "prj link". The
     tree holds no data of its own and can be rebuilt at any time.
@@ -95,8 +95,9 @@ HIDDEN AND ARCHIVED PROJECTS
   There is no archive command; archiving is a tag. To retire a project:
       prj config get list_hide_tags        which tags hide a project here
       prj edit <id> --add-tags archived    add one of them
-      prj link <id>                        move its links accordingly
-  The folder stays where it is. "prj config list" shows all settings.
+      prj link <id>                        update its links
+  The project folder stays where it is. Its links move only if the tag is
+  also in link_exclusive_tags. "prj config list" shows all settings.
 
 FOR AI AGENTS
 

@@ -48,6 +48,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The deprecated `--tag` flag on `prj list`, `prj new`, and `prj edit`.
 
 ### Fixed
+- A metadata write within the same second as the previous one for the same
+  project no longer overwrites it. `prj new --title ...` followed at once by
+  `prj edit` used to lose the title.
+- `prj link <id>` no longer renames a link whose title collides with another
+  project's in the same folder; a later run could then fail and leave a link
+  missing until the next full `prj link`.
+- `prj list`, `prj find`, and `prj last` with `--json` or `--jsonl` print an
+  empty list instead of a plain-text message when nothing matches.
 - `prj --help --config <file>` no longer fails with an unknown-command error.
 
 ## [0.13.0] - 2026-10-25

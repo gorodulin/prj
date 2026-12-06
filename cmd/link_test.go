@@ -605,3 +605,37 @@ func TestLinkCmd_Flags(t *testing.T) {
 		}
 	}
 }
+
+// Colliding titles get an ID suffix. A run limited to one of the colliding
+// projects must keep that name: names are resolved over all placed projects,
+// not just the requested ones.
+func TestPlanLink_IDsKeepCollisionNames(t *testing.T) {
+	cfg := newLinkTestCfg(t)
+	mustMkLinkFolders(t, cfg, "Work")
+	for _, id := range []string{"p20260101a", "p20260102b"} {
+		mustMkTaggedProject(t, cfg, id, "work")
+		readme := filepath.Join(cfg.ProjectsFolder, id, "README.md")
+		if err := os.WriteFile(readme, []byte("# Foo\n"), 0o644); err != nil {
+			t.Fatalf("write README: %v", err)
+		}
+	}
+
+	run := func(args ...string) {
+		t.Helper()
+		plan, topErr := planLink(cfg, args, linkOptions{})
+		if topErr != nil {
+			t.Fatalf("planLink %v: %+v", args, topErr)
+		}
+		if topErr := applyLinkPlan(plan); topErr != nil {
+			t.Fatalf("applyLinkPlan %v: %+v", args, topErr)
+		}
+	}
+
+	want := []string{"Work/Foo (p20260101a)", "Work/Foo (p20260102b)"}
+	for _, args := range [][]string{nil, {"p20260101a"}, {"p20260102b"}, nil} {
+		run(args...)
+		if got := linkTreeEntries(t, cfg); !sliceEqual(got, want) {
+			t.Fatalf("after prj link %v: links = %v, want %v", args, got, want)
+		}
+	}
+}

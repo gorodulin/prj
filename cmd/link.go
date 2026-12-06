@@ -322,11 +322,12 @@ func planLink(cfg config.Config, args []string, opts linkOptions) (*linkPlan, *T
 	}
 
 	placeOpts := placeOptions(cfg)
+	// Placement covers every project, also in a run limited to some IDs:
+	// link names depend on which other projects share a folder (colliding
+	// titles get an ID suffix), so resolving names over the requested IDs
+	// alone would rename their links and collide with their neighbours'.
+	inRun := func(id string) bool { return filter == nil || filter[id] }
 	for _, id := range ids.all {
-		if filter != nil && !filter[id] {
-			continue
-		}
-
 		if !opts.showAll && !ids.localSet[id] {
 			continue // skip metadata-only projects
 		}
@@ -336,17 +337,21 @@ func planLink(cfg config.Config, args []string, opts linkOptions) (*linkPlan, *T
 
 		folders := linktree.FindPlacements(tree, tags, placeOpts)
 		if len(folders) == 0 {
-			plan.unplaced = append(plan.unplaced, id)
+			if inRun(id) {
+				plan.unplaced = append(plan.unplaced, id)
+			}
 			continue
 		}
 
-		plan.placed[id] = true
+		if inRun(id) {
+			plan.placed[id] = true
+		}
 		placements = append(placements, projectPlacement{
 			entry:   linktree.ProjectEntry{ID: p.ID, Title: p.Title},
 			folders: folders,
 		})
 
-		if setComments {
+		if setComments && inRun(id) {
 			plan.commentByID[p.ID] = platform.EncodeBplistString(formatFinderComment(tags))
 		}
 	}
@@ -372,6 +377,9 @@ func planLink(cfg config.Config, args []string, opts linkOptions) (*linkPlan, *T
 	for fp, entries := range folderProjects {
 		names := linktree.ResolveNames(entries, titleFormat, format.FuncMap(false))
 		for _, e := range entries {
+			if !inRun(e.ID) {
+				continue // named for collision purposes only
+			}
 			linkPath := filepath.Join(fp, names[e.ID])
 			desired[linkPath] = linktree.DesiredLink{
 				Target: folderTargets[fp][e.ID],

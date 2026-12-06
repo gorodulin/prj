@@ -686,3 +686,30 @@ func TestSelectProjects(t *testing.T) {
 		})
 	}
 }
+
+// With --json or --jsonl an empty result stays parseable: no prose on stdout.
+func TestList_EmptyResultMachineReadable(t *testing.T) {
+	cfgPath := newListTestConfig(t)
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"list json", []string{"list", "zzznomatch", "--json"}, "[]"},
+		{"list jsonl", []string{"list", "zzznomatch", "--jsonl"}, ""},
+		{"find json", []string{"find", "zzznomatch", "--json"}, "[]"},
+		{"list --last json", []string{"list", "zzznomatch", "--last", "2", "--json"}, "[]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append(append([]string{}, tt.args...), "--config", cfgPath, "--no-color")
+			out, err := runListCommand(t, args)
+			if err != nil {
+				t.Fatalf("run: %v", err)
+			}
+			if got := strings.TrimSpace(out); got != tt.want {
+				t.Errorf("stdout = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

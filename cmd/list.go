@@ -116,6 +116,14 @@ func runProjectList(cmd *cobra.Command, req listRequest) error {
 	resolve := func(id string) project.Project { return resolveProject(id, cfg, ids.localSet[id]) }
 	projects, hiddenCount := selectProjects(ids.byPresence(scope.presence), resolve, scope.activeHideTags(cfg.ListHideTags), req)
 
+	if len(projects) == 0 && (formatStr == "json" || formatStr == "jsonl") {
+		// Machine-readable output stays parseable: an empty list, no prose.
+		if err := writeProjectList([]project.Project{}, formatStr, cfg); err != nil {
+			return err
+		}
+		printHiddenHint(os.Stderr, hiddenCount)
+		return nil
+	}
 	if len(projects) == 0 {
 		if len(req.terms) > 0 || len(req.tags) > 0 {
 			fmt.Println(req.noMatchMessage)

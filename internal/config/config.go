@@ -166,9 +166,11 @@ func Load(path string) (Config, error) {
 			cfg.ListHideTags = cfg.LegacyHideTags
 			cfg.explicitKeys["list_hide_tags"] = true
 		}
+		// Suggest the value in effect, so following the advice never
+		// replaces a list_hide_tags that is already set.
 		cfg.Warnings = append(cfg.Warnings, fmt.Sprintf(
-			"config key %q is deprecated; run: prj config set list_hide_tags %s",
-			LegacyHideTagsKey, strings.Join(text.NormalizeTags(cfg.LegacyHideTags), ",")))
+			"config key %q is deprecated; run: prj config set list_hide_tags %q",
+			LegacyHideTagsKey, strings.Join(text.NormalizeTags(cfg.ListHideTags), ",")))
 	}
 	cfg.LegacyHideTags = nil
 

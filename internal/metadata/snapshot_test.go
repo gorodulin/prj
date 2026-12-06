@@ -1,6 +1,7 @@
 package metadata
 
 import (
+	"strings"
 	"os"
 	"path/filepath"
 	"testing"
@@ -164,5 +165,30 @@ func TestWriteSnapshotExistingProjectDir(t *testing.T) {
 	}
 	if _, err := WriteSnapshot(dir, Snapshot{Version: 1}); err != nil {
 		t.Fatalf("write into existing dir: %v", err)
+	}
+}
+
+// Two snapshots written within the same second must both survive: the name
+// has one-second resolution and an overwrite would lose the first edit.
+func TestWriteSnapshotNeverOverwrites(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "p20260101a_meta")
+	title := "First"
+	first, err := WriteSnapshot(dir, Snapshot{Version: 1, TitleSet: &title})
+	if err != nil {
+		t.Fatalf("first write: %v", err)
+	}
+	second, err := WriteSnapshot(dir, Snapshot{Version: 1, BasedOn: []string{first}})
+	if err != nil {
+		t.Fatalf("second write: %v", err)
+	}
+	if first == second {
+		t.Fatalf("both snapshots are named %s", first)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, first))
+	if err != nil {
+		t.Fatalf("read first snapshot: %v", err)
+	}
+	if !strings.Contains(string(data), `"First"`) {
+		t.Errorf("first snapshot was overwritten: %s", data)
 	}
 }

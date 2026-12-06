@@ -103,6 +103,12 @@ func readSnapshotFile(path string) (Snapshot, error) {
 	return s, nil
 }
 
+// A taken snapshot name frees up within a second; retry a little beyond that.
+const (
+	snapshotNameRetries    = 30
+	snapshotNameRetryDelay = 50 * time.Millisecond
+)
+
 // BuildSnapshotFilename returns a snapshot filename for the current UTC time.
 func BuildSnapshotFilename() string {
 	return time.Now().UTC().Format("20060102T150405Z") + ".json"
@@ -118,9 +124,6 @@ func WriteSnapshot(dir string, s Snapshot) (string, error) {
 		}
 		return "", fmt.Errorf("create metadata dir %s: %w", dir, err)
 	}
-
-	filename := BuildSnapshotFilename()
-	path := filepath.Join(dir, filename)
 
 	// Write with based_on always as array for consistency.
 	out := struct {
@@ -162,11 +165,30 @@ func WriteSnapshot(dir string, s Snapshot) (string, error) {
 		return "", fmt.Errorf("marshal snapshot: %w", err)
 	}
 
-	if err := os.WriteFile(path, data, 0644); err != nil {
-		return "", fmt.Errorf("write snapshot %s: %w", path, err)
+	// Snapshot names have one-second resolution. Never overwrite an existing
+	// snapshot (it would lose that edit, e.g. the title set by "prj new"
+	// when "prj edit" follows within the same second): wait for a free name.
+	for attempt := 0; ; attempt++ {
+		filename := BuildSnapshotFilename()
+		path := filepath.Join(dir, filename)
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		if errors.Is(err, fs.ErrExist) && attempt < snapshotNameRetries {
+			time.Sleep(snapshotNameRetryDelay)
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("write snapshot %s: %w", path, err)
+		}
+		_, werr := f.Write(data)
+		if cerr := f.Close(); werr == nil {
+			werr = cerr
+		}
+		if werr != nil {
+			os.Remove(path)
+			return "", fmt.Errorf("write snapshot %s: %w", path, werr)
+		}
+		return filename, nil
 	}
-
-	return filename, nil
 }
 
 // normalizeBasedOn converts the flexible based_on field to a uniform []string.
