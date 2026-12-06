@@ -8,28 +8,11 @@ import (
 )
 
 // approvedRootPitch is the author-approved root help text as rendered for
-// project_id_type aYYYYMMDDb with prefix "p". Guards wording and wrapping.
+// any config. Guards wording and wrapping.
 const approvedRootPitch = `prj keeps every project at a permanent address; everything else may change.
 
-- A project is any self-contained piece of work, big or tiny: a website, a
-  router setup, research for a birthday gift.
-- Each project has a permanent, creation-ordered ID (e.g. p20001231a). Use it
-  to refer to the project anywhere: docs, comments, notes, chats.
-- Each project lives in a folder named by its ID, in one flat projects folder
-  per machine. Folders are never renamed, moved or nested, so relative paths
-  between projects stay valid and one project can symlink another.
-- Titles and tags live in a separate metadata folder. Change them with
-  ` + "`prj edit`" + `, never by hand.
-- Syncing is left to external tools (rsync, Syncthing, Resilio). Metadata is
-  built to merge across machines, so a project can be known here while its
-  folder is elsewhere.
-- The links folder is a derived view, mostly for people: a topic tree you
-  build, which ` + "`prj link`" + ` fills with links according to tags. Never create or
-  edit links by hand.
-
-Find:   prj find <term>  ->  prj info <id>  ->  cd "$(prj path <id>)"
-Create: prj new --title "..." --tags a,b  ->  prj link <id>
-More:   prj help concepts
+Read "prj help concepts" before using it: a one-page guide to project IDs,
+folders, metadata and links.
 
 Usage:
 `
@@ -45,7 +28,7 @@ func TestRootHelp_ApprovedPitch(t *testing.T) {
 	}
 }
 
-func TestRootHelp_ExampleIDFollowsConfig(t *testing.T) {
+func TestRootHelp_AnyConfig(t *testing.T) {
 	const pitch = "prj keeps every project at a permanent address; everything else may change."
 	for _, tt := range helpIDCases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -59,9 +42,6 @@ func TestRootHelp_ExampleIDFollowsConfig(t *testing.T) {
 			}
 			if !strings.HasPrefix(out, pitch) {
 				t.Errorf("root help does not start with the pitch:\n%s", out)
-			}
-			if !strings.Contains(out, "(e.g. "+tt.wantID+").") {
-				t.Errorf("root help lacks example ID %q:\n%s", tt.wantID, out)
 			}
 			if strings.Contains(out, exampleIDPlaceholder) {
 				t.Error("root help still contains the ID placeholder")

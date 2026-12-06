@@ -21,9 +21,9 @@ It keeps every project at a permanent address; everything else may change:
 - The links folder is a derived view, mostly for people: a topic tree you
   build, which `prj link` fills with links according to tags.
 
-The tool explains itself: `prj --help` carries this summary, and
-`prj help concepts` has the full picture, including advice on titles and tags
-and defaults for AI agents working with your projects.
+The tool explains itself: `prj help concepts` is a one-page guide to these
+ideas, with advice on titles and tags and defaults for AI agents working with
+your projects. `prj --help` points to it.
 
 ## Install
 

@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.14.1] - 2026-12-06
+
+### Changed
+- `prj --help` no longer repeats the concepts: it opens with one line about
+  the tool and tells the reader to run `prj help concepts`.
+
 ## [0.14.0] - 2026-12-06
 
 ### Added

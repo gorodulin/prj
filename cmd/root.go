@@ -19,29 +19,13 @@ var (
 	colorMode string
 )
 
-// rootLongTemplate is the root help text. The {{ID}} placeholder is replaced
-// with an example project ID in the configured format (see fillExampleID).
+// rootLongTemplate is the root help text. It only points to the concepts
+// topic, which holds the explanation; any {{ID}} placeholder is replaced with
+// an example project ID in the configured format (see fillExampleID).
 const rootLongTemplate = `prj keeps every project at a permanent address; everything else may change.
 
-- A project is any self-contained piece of work, big or tiny: a website, a
-  router setup, research for a birthday gift.
-- Each project has a permanent, creation-ordered ID (e.g. {{ID}}). Use it
-  to refer to the project anywhere: docs, comments, notes, chats.
-- Each project lives in a folder named by its ID, in one flat projects folder
-  per machine. Folders are never renamed, moved or nested, so relative paths
-  between projects stay valid and one project can symlink another.
-- Titles and tags live in a separate metadata folder. Change them with
-  ` + "`prj edit`" + `, never by hand.
-- Syncing is left to external tools (rsync, Syncthing, Resilio). Metadata is
-  built to merge across machines, so a project can be known here while its
-  folder is elsewhere.
-- The links folder is a derived view, mostly for people: a topic tree you
-  build, which ` + "`prj link`" + ` fills with links according to tags. Never create or
-  edit links by hand.
-
-Find:   prj find <term>  ->  prj info <id>  ->  cd "$(prj path <id>)"
-Create: prj new --title "..." --tags a,b  ->  prj link <id>
-More:   prj help concepts`
+Read "prj help concepts" before using it: a one-page guide to project IDs,
+folders, metadata and links.`
 
 // conceptsPointer closes every help output except the concepts topic itself.
 const conceptsPointer = `New to prj? Read "prj help concepts" first.`
