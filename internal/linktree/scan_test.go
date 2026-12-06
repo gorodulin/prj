@@ -28,7 +28,7 @@ func TestScanManagedLinks(t *testing.T) {
 		linkPath := filepath.Join(linksRoot, "Work", "MyProject")
 		os.Symlink(filepath.Join(projectsFolder, "p20260101a"), linkPath)
 
-		managed, err := ScanManagedLinks(linksRoot, projectsFolder, "aYYYYMMDDb", "p", "")
+		managed, err := ScanManagedLinks(linksRoot, projectsFolder, "aYYYYMMDDb", "p", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -47,7 +47,7 @@ func TestScanManagedLinks(t *testing.T) {
 		linksRoot, _ := setupScanTree(t)
 		os.Symlink("/tmp/something", filepath.Join(linksRoot, "Work", "foreign"))
 
-		managed, err := ScanManagedLinks(linksRoot, filepath.Join(t.TempDir(), "projects"), "aYYYYMMDDb", "p", "")
+		managed, err := ScanManagedLinks(linksRoot, filepath.Join(t.TempDir(), "projects"), "aYYYYMMDDb", "p", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,7 +60,7 @@ func TestScanManagedLinks(t *testing.T) {
 		linksRoot, projectsFolder := setupScanTree(t)
 		os.WriteFile(filepath.Join(linksRoot, "Work", "notes.txt"), []byte("hi"), 0644)
 
-		managed, err := ScanManagedLinks(linksRoot, projectsFolder, "aYYYYMMDDb", "p", "")
+		managed, err := ScanManagedLinks(linksRoot, projectsFolder, "aYYYYMMDDb", "p", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,7 +72,7 @@ func TestScanManagedLinks(t *testing.T) {
 	t.Run("directory ignored", func(t *testing.T) {
 		linksRoot, projectsFolder := setupScanTree(t)
 		// "Work" dir already exists — should not be detected.
-		managed, err := ScanManagedLinks(linksRoot, projectsFolder, "aYYYYMMDDb", "p", "")
+		managed, err := ScanManagedLinks(linksRoot, projectsFolder, "aYYYYMMDDb", "p", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -86,7 +86,7 @@ func TestScanManagedLinks(t *testing.T) {
 		// Points to a valid-looking path that doesn't exist on disk.
 		os.Symlink(filepath.Join(projectsFolder, "p20260103c"), filepath.Join(linksRoot, "Work", "Gone"))
 
-		managed, err := ScanManagedLinks(linksRoot, projectsFolder, "aYYYYMMDDb", "p", "")
+		managed, err := ScanManagedLinks(linksRoot, projectsFolder, "aYYYYMMDDb", "p", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +103,7 @@ func TestScanManagedLinks(t *testing.T) {
 		os.Symlink(filepath.Join(projectsFolder, "p20260101a"), filepath.Join(linksRoot, "Work", "ProjA"))
 		os.Symlink(filepath.Join(projectsFolder, "p20260102b"), filepath.Join(linksRoot, "Code", "python", "ProjB"))
 
-		managed, err := ScanManagedLinks(linksRoot, projectsFolder, "aYYYYMMDDb", "p", "")
+		managed, err := ScanManagedLinks(linksRoot, projectsFolder, "aYYYYMMDDb", "p", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,12 +118,12 @@ func TestScanManagedLinks(t *testing.T) {
 		}
 	})
 
-	t.Run("filterID restricts results", func(t *testing.T) {
+	t.Run("filter restricts results to one ID", func(t *testing.T) {
 		linksRoot, projectsFolder := setupScanTree(t)
 		os.Symlink(filepath.Join(projectsFolder, "p20260101a"), filepath.Join(linksRoot, "Work", "ProjA"))
 		os.Symlink(filepath.Join(projectsFolder, "p20260102b"), filepath.Join(linksRoot, "Work", "ProjB"))
 
-		managed, err := ScanManagedLinks(linksRoot, projectsFolder, "aYYYYMMDDb", "p", "p20260101a")
+		managed, err := ScanManagedLinks(linksRoot, projectsFolder, "aYYYYMMDDb", "p", map[string]bool{"p20260101a": true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -134,4 +134,40 @@ func TestScanManagedLinks(t *testing.T) {
 			t.Errorf("ProjectID = %q, want %q", managed[0].ProjectID, "p20260101a")
 		}
 	})
+}
+
+func TestScanManagedLinks_FilterSet(t *testing.T) {
+	tests := []struct {
+		name   string
+		filter map[string]bool
+		want   []string
+	}{
+		{"nil means all", nil, []string{"p20260101a", "p20260102b", "p20260103c"}},
+		{"empty means all", map[string]bool{}, []string{"p20260101a", "p20260102b", "p20260103c"}},
+		{"two of three", map[string]bool{"p20260101a": true, "p20260103c": true}, []string{"p20260101a", "p20260103c"}},
+		{"unknown ID matches nothing", map[string]bool{"p20260909z": true}, nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			linksRoot, projectsFolder := setupScanTree(t)
+			os.MkdirAll(filepath.Join(projectsFolder, "p20260103c"), 0755)
+			os.Symlink(filepath.Join(projectsFolder, "p20260101a"), filepath.Join(linksRoot, "Work", "ProjA"))
+			os.Symlink(filepath.Join(projectsFolder, "p20260102b"), filepath.Join(linksRoot, "Work", "ProjB"))
+			os.Symlink(filepath.Join(projectsFolder, "p20260103c"), filepath.Join(linksRoot, "Code", "python", "ProjC"))
+
+			managed, err := ScanManagedLinks(linksRoot, projectsFolder, "aYYYYMMDDb", "p", tt.filter)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, ml := range managed {
+				got = append(got, ml.ProjectID)
+			}
+			sort.Strings(got)
+			if !strSliceEqual(got, tt.want) {
+				t.Errorf("ProjectIDs = %v, want %v", got, tt.want)
+			}
+		})
+	}
 }

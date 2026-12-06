@@ -1,27 +1,52 @@
 package linktree
 
+// PlaceOptions tunes FindPlacements.
+type PlaceOptions struct {
+	// SinkName is the name of sink folders. Empty disables sink behavior.
+	SinkName string
+	// ExclusiveTags are normalized tags whose folders claim a project for
+	// themselves: when at least one placement target passes through a
+	// folder carrying such a tag (and the project has that tag), all
+	// targets that do not pass through one are dropped.
+	ExclusiveTags []string
+}
+
+// placement is a target folder plus whether the path from the links root
+// down to it (inclusive) crosses an exclusive folder.
+type placement struct {
+	folder    *Folder
+	exclusive bool
+}
+
 // FindPlacements returns target folders where a project's link should be placed.
-// sinkName empty disables sink behavior.
-func FindPlacements(root *Folder, projectTags []string, sinkName string) []*Folder {
+func FindPlacements(root *Folder, projectTags []string, opts PlaceOptions) []*Folder {
 	tags := toSet(projectTags)
-	if sinkName != "" {
-		delete(tags, sinkName)
+	if opts.SinkName != "" {
+		delete(tags, opts.SinkName)
 	}
 
-	var targets []*Folder
-	for _, child := range root.Children {
-		if matchesAny(child.Tags, tags) {
-			targets = append(targets, descend(child, tags, sinkName)...)
+	// Only exclusive tags the project actually has can claim it.
+	exclusive := make(map[string]bool)
+	for _, t := range opts.ExclusiveTags {
+		if tags[t] {
+			exclusive[t] = true
 		}
 	}
 
-	if len(targets) > 0 {
-		return targets
+	var found []placement
+	for _, child := range root.Children {
+		if matchesAny(child.Tags, tags) {
+			found = append(found, descend(child, tags, exclusive, false, opts.SinkName)...)
+		}
+	}
+
+	if len(found) > 0 {
+		return applyExclusive(found)
 	}
 
 	// Root sink fallback: catches unmatched and tagless projects.
-	if sinkName != "" {
-		if sink := findChild(root, sinkName); sink != nil {
+	if opts.SinkName != "" {
+		if sink := findChild(root, opts.SinkName); sink != nil {
 			return []*Folder{sink}
 		}
 	}
@@ -29,8 +54,33 @@ func FindPlacements(root *Folder, projectTags []string, sinkName string) []*Fold
 	return nil
 }
 
+// applyExclusive keeps only the targets that pass through an exclusive
+// folder when at least one does; otherwise all targets are kept. Order is
+// preserved.
+func applyExclusive(found []placement) []*Folder {
+	anyExclusive := false
+	for _, p := range found {
+		if p.exclusive {
+			anyExclusive = true
+			break
+		}
+	}
+
+	targets := make([]*Folder, 0, len(found))
+	for _, p := range found {
+		if anyExclusive && !p.exclusive {
+			continue
+		}
+		targets = append(targets, p.folder)
+	}
+	return targets
+}
+
 // descend recursively finds the deepest matching folders in a branch.
-func descend(folder *Folder, tags map[string]bool, sinkName string) []*Folder {
+// crossed reports whether an ancestor of folder is an exclusive folder.
+func descend(folder *Folder, tags, exclusive map[string]bool, crossed bool, sinkName string) []placement {
+	crossed = crossed || matchesAny(folder.Tags, exclusive)
+
 	var reachable []*Folder
 	for _, child := range folder.Children {
 		if matchesAny(child.Tags, tags) {
@@ -39,9 +89,9 @@ func descend(folder *Folder, tags map[string]bool, sinkName string) []*Folder {
 	}
 
 	if len(reachable) > 0 {
-		var targets []*Folder
+		var targets []placement
 		for _, child := range reachable {
-			targets = append(targets, descend(child, tags, sinkName)...)
+			targets = append(targets, descend(child, tags, exclusive, crossed, sinkName)...)
 		}
 		return targets
 	}
@@ -49,11 +99,11 @@ func descend(folder *Folder, tags map[string]bool, sinkName string) []*Folder {
 	// No children match. Redirect to sink if present, otherwise self.
 	if sinkName != "" {
 		if sink := findChild(folder, sinkName); sink != nil {
-			return []*Folder{sink}
+			return []placement{{folder: sink, exclusive: crossed}}
 		}
 	}
 
-	return []*Folder{folder}
+	return []placement{{folder: folder, exclusive: crossed}}
 }
 
 // matchesAny reports whether any folder tag is in the project tag set.
