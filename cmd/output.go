@@ -45,23 +45,32 @@ func writeProjectList(projects []project.Project, formatStr string, cfg config.C
 }
 
 // filterProjects returns projects that match any of the query terms (OR)
-// and all of the required tags (AND). Terms may be any case; they are
-// lower-cased here once.
+// and all of the required tags (AND). Terms may be any case.
 func filterProjects(projects []project.Project, terms []string, tags []string) []project.Project {
 	if len(terms) == 0 && len(tags) == 0 {
 		return projects
 	}
-	lowered := make([]string, 0, len(terms))
-	for _, term := range terms {
-		lowered = append(lowered, strings.ToLower(term))
-	}
+	matches := projectMatcher(terms, tags)
 	var result []project.Project
 	for _, p := range projects {
-		if matchesAnyQueryTerm(p, lowered) && matchesTags(p, tags) {
+		if matches(p) {
 			result = append(result, p)
 		}
 	}
 	return result
+}
+
+// projectMatcher returns a predicate reporting whether a project matches
+// any of the query terms (OR) and all of the required tags (AND). Terms may
+// be any case; they are lower-cased here once.
+func projectMatcher(terms []string, tags []string) func(p project.Project) bool {
+	lowered := make([]string, 0, len(terms))
+	for _, term := range terms {
+		lowered = append(lowered, strings.ToLower(term))
+	}
+	return func(p project.Project) bool {
+		return matchesAnyQueryTerm(p, lowered) && matchesTags(p, tags)
+	}
 }
 
 // matchesAnyQueryTerm reports whether any term is a substring of the

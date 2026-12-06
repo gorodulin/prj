@@ -2,10 +2,8 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/gorodulin/prj/internal/config"
 	"github.com/gorodulin/prj/internal/text"
 )
 
@@ -24,7 +22,11 @@ project carrying all the given tags is shown.
 Use --local or --missing to search only projects with or without a local
 folder. Projects tagged with any tag in the list_hide_tags config are hidden;
 --no-hide or --all shows them, and --tags lifts hiding for the tags it
-names. Query terms do not lift hiding.`,
+names. Query terms do not lift hiding.
+
+Use --last <N> to keep only the N most recent matches (e.g. prj find zfs
+--last 1). Recency is the creation order encoded in project IDs, and the
+output stays oldest first.`,
 	Args: requireQueryOrTags,
 	RunE: runFind,
 }
@@ -33,6 +35,7 @@ func init() {
 	rootCmd.AddCommand(findCmd)
 	addScopeFlags(findCmd)
 	findCmd.Flags().String("tags", "", "filter by tags (comma-separated, AND logic)")
+	addLastFlag(findCmd)
 	addOutputFormatFlags(findCmd)
 }
 
@@ -46,43 +49,18 @@ func requireQueryOrTags(cmd *cobra.Command, args []string) error {
 }
 
 func runFind(cmd *cobra.Command, args []string) error {
-	cfg, err := config.Load(cfgFile)
-	if err != nil {
-		return fmt.Errorf("load config: %w", err)
-	}
-
-	printConfigWarnings(cfg)
-
-	scope := resolveScope(cmd, presenceAll)
-	formatStr := resolveOutputFormat(cmd, cfg)
-
-	if err := requireConfig(cfg, "projects_folder"); err != nil {
-		return err
-	}
-
-	ids, err := collectIDs(cfg)
+	last, err := resolveLastFlag(cmd)
 	if err != nil {
 		return err
 	}
-
-	projects := resolveProjects(ids.byPresence(scope.presence), cfg, ids.localSet)
 
 	tagsRaw, _ := cmd.Flags().GetString("tags")
-	filterTags := text.ParseTags(tagsRaw)
 
-	// Hide before filtering: explicit --tags lift hiding for the tags named.
-	projects, hiddenCount := partitionHidden(projects, scope.activeHideTags(cfg.ListHideTags), filterTags)
-	projects = filterProjects(projects, args, filterTags)
-
-	if len(projects) == 0 {
-		fmt.Println("No projects match the given query.")
-		printHiddenHint(os.Stderr, hiddenCount)
-		return nil
-	}
-
-	if err := writeProjectList(projects, formatStr, cfg); err != nil {
-		return err
-	}
-	printHiddenHint(os.Stderr, hiddenCount)
-	return nil
+	return runProjectList(cmd, listRequest{
+		defaultPresence: presenceAll,
+		terms:           args,
+		tags:            text.ParseTags(tagsRaw),
+		last:            last,
+		noMatchMessage:  "No projects match the given query.",
+	})
 }

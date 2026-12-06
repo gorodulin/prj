@@ -113,24 +113,6 @@ func TestParseLastCount(t *testing.T) {
 	}
 }
 
-func TestLastN(t *testing.T) {
-	ids := []string{"a", "b", "c"}
-	tests := []struct {
-		n    int
-		want []string
-	}{
-		{1, []string{"c"}},
-		{2, []string{"b", "c"}},
-		{3, ids},
-		{5, ids},
-	}
-	for _, tt := range tests {
-		if got := lastN(ids, tt.n); !reflect.DeepEqual(got, tt.want) {
-			t.Errorf("lastN(%d) = %v, want %v", tt.n, got, tt.want)
-		}
-	}
-}
-
 func TestLast_HideTags(t *testing.T) {
 	cfgPath := newHideTagsTestConfig(t)
 
@@ -161,7 +143,7 @@ func TestLast_HideTags(t *testing.T) {
 	}
 }
 
-func TestLastNVisible(t *testing.T) {
+func TestLastNMatching(t *testing.T) {
 	tagsByID := map[string][]string{
 		"a": {"cli"},
 		"b": {"archived"},
@@ -171,19 +153,25 @@ func TestLastNVisible(t *testing.T) {
 	}
 	ids := []string{"a", "b", "c", "d", "e"}
 	hideTags := []string{"archived", "done"}
+	hasCLI := func(p project.Project) bool { return matchesTags(p, []string{"cli"}) }
 
 	tests := []struct {
 		name         string
 		n            int
 		hideTags     []string
+		matches      func(p project.Project) bool // nil keeps every visible project
 		want         []string
 		wantHidden   int
 		wantResolved int
 	}{
-		{"one skips hidden newest", 1, hideTags, []string{"c"}, 2, 3},
-		{"two", 2, hideTags, []string{"a", "c"}, 3, 5},
-		{"N exceeds visible", 10, hideTags, []string{"a", "c"}, 3, 5},
-		{"no hide tags", 2, nil, []string{"d", "e"}, 0, 2},
+		{"one skips hidden newest", 1, hideTags, nil, []string{"c"}, 2, 3},
+		{"two", 2, hideTags, nil, []string{"a", "c"}, 3, 5},
+		{"N exceeds visible", 10, hideTags, nil, []string{"a", "c"}, 3, 5},
+		{"no hide tags", 2, nil, nil, []string{"d", "e"}, 0, 2},
+		{"predicate skips non-matching", 1, hideTags, hasCLI, []string{"a"}, 3, 5},
+		{"predicate stops at first match", 1, nil, hasCLI, []string{"e"}, 0, 1},
+		{"predicate without hiding", 2, nil, hasCLI, []string{"a", "e"}, 0, 5},
+		{"nothing matches", 1, hideTags, func(project.Project) bool { return false }, []string{}, 3, 5},
 	}
 
 	for _, tt := range tests {
@@ -193,7 +181,13 @@ func TestLastNVisible(t *testing.T) {
 				resolved++
 				return project.Project{ID: id, Tags: tagsByID[id]}
 			}
-			got, hiddenCount := lastNVisible(ids, tt.n, resolve, tt.hideTags)
+			check := func(p project.Project) (bool, bool) {
+				if isHiddenByTags(p, tt.hideTags, nil) {
+					return false, true
+				}
+				return tt.matches == nil || tt.matches(p), false
+			}
+			got, hiddenCount := lastNMatching(ids, tt.n, resolve, check)
 			if gotIDs := projectIDs(got); !reflect.DeepEqual(gotIDs, tt.want) {
 				t.Errorf("got %v, want %v", gotIDs, tt.want)
 			}
@@ -202,6 +196,54 @@ func TestLastNVisible(t *testing.T) {
 			}
 			if resolved != tt.wantResolved {
 				t.Errorf("resolved %d projects, want %d (walk must stop once N are collected)", resolved, tt.wantResolved)
+			}
+		})
+	}
+}
+
+// TestLast_EqualsListLast checks that "prj last N" is an alias of
+// "prj list --last N" for every scope and output flag.
+func TestLast_EqualsListLast(t *testing.T) {
+	cfgPath := newHideTagsTestConfig(t)
+
+	tests := []struct {
+		name  string
+		n     string
+		flags []string
+	}{
+		{"default scope", "1", nil},
+		{"N exceeds visible", "5", nil},
+		{"--no-hide", "2", []string{"--no-hide"}},
+		{"--all", "3", []string{"--all"}},
+		{"--missing", "2", []string{"--missing"}},
+		{"--local --no-hide", "2", []string{"--local", "--no-hide"}},
+		{"--json", "2", []string{"--all", "--json"}},
+		{"--jsonl", "2", []string{"--all", "--jsonl"}},
+		{"--format", "2", []string{"--all", "-f", "{{.ID}} {{.Tags}}"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base := []string{"--config", cfgPath, "--no-color"}
+			lastArgs := append(append([]string{"last", tt.n}, base...), tt.flags...)
+			listArgs := append(append([]string{"list", "--last", tt.n}, base...), tt.flags...)
+
+			lastOut, lastStderr, err := runCommandCapture(t, lastCmd, lastArgs)
+			if err != nil {
+				t.Fatalf("last: %v", err)
+			}
+			listOut, listStderr, err := runCommandCapture(t, listCmd, listArgs)
+			if err != nil {
+				t.Fatalf("list --last: %v", err)
+			}
+			if lastOut == "" {
+				t.Fatal("last printed nothing")
+			}
+			if lastOut != listOut {
+				t.Errorf("stdout differs:\n  last:        %q\n  list --last: %q", lastOut, listOut)
+			}
+			if lastStderr != listStderr {
+				t.Errorf("stderr differs:\n  last:        %q\n  list --last: %q", lastStderr, listStderr)
 			}
 		})
 	}

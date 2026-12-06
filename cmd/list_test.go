@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -395,33 +396,6 @@ func TestList_ConfigListFormatFallback(t *testing.T) {
 	}
 }
 
-func TestList_TagAlias(t *testing.T) {
-	cfgPath := newListTestConfig(t)
-
-	aliasOut, err := runListCommand(t, []string{"list", "--config", cfgPath, "--no-color", "--tag", "wip,cli"})
-	if err != nil {
-		t.Fatalf("--tag: %v", err)
-	}
-	explicitOut, err := runListCommand(t, []string{"list", "--config", cfgPath, "--no-color", "--tags", "wip,cli"})
-	if err != nil {
-		t.Fatalf("--tags: %v", err)
-	}
-	if aliasOut != explicitOut {
-		t.Errorf("--tag output differs from --tags:\n  alias:    %q\n  explicit: %q", aliasOut, explicitOut)
-	}
-}
-
-func TestList_TagsTagMutuallyExclusive(t *testing.T) {
-	cfgPath := newListTestConfig(t)
-	_, err := runListCommand(t, []string{"list", "--config", cfgPath, "--tags", "x", "--tag", "y"})
-	if err == nil {
-		t.Fatal("expected mutual-exclusion error, got nil")
-	}
-	if !strings.Contains(err.Error(), "none of the others can be") {
-		t.Errorf("error %q is not cobra's mutual-exclusion error", err.Error())
-	}
-}
-
 func TestList_HideTags(t *testing.T) {
 	cfgPath := newHideTagsTestConfig(t)
 
@@ -510,5 +484,205 @@ func TestList_AllHiddenMessage(t *testing.T) {
 	}
 	if want := "No visible projects. 1 hidden by list_hide_tags; use --no-hide."; !strings.Contains(out, want) {
 		t.Errorf("got %q, want %q", out, want)
+	}
+}
+
+func TestList_Last(t *testing.T) {
+	cfgPath := newHideTagsTestConfig(t)
+
+	tests := []struct {
+		name string
+		args []string
+		want []string // nil expects wantMsg instead
+		msg  string
+	}{
+		{"skips hidden newest", []string{"--last", "1"}, []string{"p20260101a"}, ""},
+		{"N exceeds visible count", []string{"--last", "9"}, []string{"p20260101a"}, ""},
+		{"--no-hide", []string{"--last", "2", "--no-hide"}, []string{"p20260102a", "p20260103a"}, ""},
+		{"--all, oldest first", []string{"--last", "3", "--all"}, []string{"p20260103a", "p20260104a", "p20260105a"}, ""},
+		{"term narrows before trimming", []string{"--last", "1", "--no-hide", "cli"}, []string{"p20260102a"}, ""},
+		{"-q term", []string{"--last", "1", "--no-hide", "-q", "0101"}, []string{"p20260101a"}, ""},
+		{"terms OR", []string{"--last", "2", "--all", "0101", "moto"}, []string{"p20260101a", "p20260105a"}, ""},
+		{"term does not lift hiding", []string{"--last", "1", "cli"}, []string{"p20260101a"}, ""},
+		{"--tags filters", []string{"--last", "1", "--all", "--tags", "cli"}, []string{"p20260102a"}, ""},
+		{"--tags lifts hiding for its tag", []string{"--last", "1", "--tags", "archived"}, []string{"p20260102a"}, ""},
+		{"--tags does not lift other hide tags", []string{"--last", "5", "--tags", "cli"}, []string{"p20260101a"}, ""},
+		{"--tags and term", []string{"--last", "5", "--all", "--tags", "archived", "0104"}, []string{"p20260104a"}, ""},
+		{"N larger than match count", []string{"--last", "9", "--all", "--tags", "archived"}, []string{"p20260102a", "p20260104a"}, ""},
+		{"no match with term", []string{"--last", "2", "zzz-no-such"}, nil, "No projects match the given filter."},
+		{"hidden-only match with term", []string{"--last", "2", "0102"}, nil, "No projects match the given filter."},
+		{"no match with --tags", []string{"--last", "2", "--tags", "nope"}, nil, "No projects match the given filter."},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append([]string{"list", "--config", cfgPath, "--no-color", "-f", "{{.ID}}"}, tt.args...)
+			stdout, err := runListCommand(t, args)
+			if err != nil {
+				t.Fatalf("list %v: %v", tt.args, err)
+			}
+			if tt.want == nil {
+				if !strings.Contains(stdout, tt.msg) {
+					t.Errorf("got %q, want message %q", stdout, tt.msg)
+				}
+				return
+			}
+			if got := strings.Fields(stdout); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestList_LastEqualsTail checks that --last N is the tail of the same
+// command without --last, whatever the scope and filters.
+func TestList_LastEqualsTail(t *testing.T) {
+	cfgPath := newHideTagsTestConfig(t)
+
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{"default", nil},
+		{"--no-hide", []string{"--no-hide"}},
+		{"--all", []string{"--all"}},
+		{"--all with term", []string{"--all", "a"}},
+		{"--all --tags archived", []string{"--all", "--tags", "archived"}},
+		{"--tags archived", []string{"--tags", "archived"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base := append([]string{"list", "--config", cfgPath, "--no-color", "-f", "{{.ID}}"}, tt.args...)
+			fullOut, err := runListCommand(t, base)
+			if err != nil {
+				t.Fatalf("list %v: %v", tt.args, err)
+			}
+			full := strings.Fields(fullOut)
+			for n := 1; n <= len(full)+1; n++ {
+				out, err := runListCommand(t, append(append([]string{}, base...), "--last", strconv.Itoa(n)))
+				if err != nil {
+					t.Fatalf("list %v --last %d: %v", tt.args, n, err)
+				}
+				want := full
+				if n < len(full) {
+					want = full[len(full)-n:]
+				}
+				if got := strings.Fields(out); !reflect.DeepEqual(got, want) {
+					t.Errorf("--last %d: got %v, want %v", n, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestList_LastAllHiddenMessage(t *testing.T) {
+	cfgPath := newHideTagsTestConfig(t)
+	out, err := runListCommand(t, []string{"list", "--config", cfgPath, "--no-color", "--missing", "--last", "1"})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if !strings.Contains(out, "p20260105a") {
+		t.Fatalf("fixture check: got %q, want p20260105a", out)
+	}
+
+	cfg, tmp := newEditTestCfg(t)
+	cfg.ListHideTags = []string{"archived"}
+	mustMkProjectDir(t, cfg, "p20260101a")
+	mustSeedSnapshot(t, cfg, "p20260101a", []string{"archived"})
+	cfgPath = filepath.Join(tmp, "config.json")
+	if err := config.Save(cfg, cfgPath); err != nil {
+		t.Fatalf("save config: %v", err)
+	}
+	out, err = runListCommand(t, []string{"list", "--config", cfgPath, "--no-color", "--last", "1"})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if want := "No visible projects. 1 hidden by list_hide_tags; use --no-hide."; !strings.Contains(out, want) {
+		t.Errorf("got %q, want %q", out, want)
+	}
+}
+
+func TestList_LastInvalid(t *testing.T) {
+	cfgPath := newHideTagsTestConfig(t)
+
+	tests := []struct {
+		name    string
+		value   string
+		wantErr string
+	}{
+		{"zero", "0", "--last must be a positive integer, got 0"},
+		{"negative", "-2", "--last must be a positive integer, got -2"},
+		{"not a number", "five", "invalid argument"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := runListCommand(t, []string{"list", "--config", cfgPath, "--last=" + tt.value})
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("--last=%s: got error %v, want one containing %q", tt.value, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestList_TagFlagRemoved(t *testing.T) {
+	cfgPath := newListTestConfig(t)
+	_, err := runListCommand(t, []string{"list", "--config", cfgPath, "--tag", "wip"})
+	if err == nil || !strings.Contains(err.Error(), "unknown flag: --tag") {
+		t.Errorf("got error %v, want unknown-flag error for the removed --tag", err)
+	}
+}
+
+func TestSelectProjects(t *testing.T) {
+	tagsByID := map[string][]string{
+		"a": {"cli"},
+		"b": {"archived", "cli"},
+		"c": nil,
+		"d": {"done"},
+		"e": {"cli"},
+		"f": {"archived"},
+	}
+	ids := []string{"a", "b", "c", "d", "e", "f"}
+	hideTags := []string{"archived", "done"}
+
+	tests := []struct {
+		name         string
+		hideTags     []string
+		req          listRequest
+		want         []string
+		wantHidden   int
+		wantResolved int
+	}{
+		{"no last resolves everything", hideTags, listRequest{}, []string{"a", "c", "e"}, 3, 6},
+		{"no last with tags", hideTags, listRequest{tags: []string{"cli"}}, []string{"a", "e"}, 3, 6},
+		{"last stops early", hideTags, listRequest{last: 1}, []string{"e"}, 1, 2},
+		{"last without hiding or filter", nil, listRequest{last: 2}, []string{"e", "f"}, 0, 2},
+		{"last with term", hideTags, listRequest{last: 2, terms: []string{"CLI"}}, []string{"a", "e"}, 3, 6},
+		{"last with term stops early", nil, listRequest{last: 2, terms: []string{"cli"}}, []string{"b", "e"}, 0, 5},
+		{"last with tags lifts hiding", hideTags, listRequest{last: 2, tags: []string{"archived"}}, []string{"b", "f"}, 1, 5},
+		{"last counts only walked hidden", hideTags, listRequest{last: 1, tags: []string{"cli"}}, []string{"e"}, 1, 2},
+		{"last larger than matches", hideTags, listRequest{last: 9, tags: []string{"cli"}}, []string{"a", "e"}, 3, 6},
+		{"last with no match", hideTags, listRequest{last: 1, terms: []string{"zzz"}}, []string{}, 3, 6},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resolved := 0
+			resolve := func(id string) project.Project {
+				resolved++
+				return project.Project{ID: id, Tags: tagsByID[id]}
+			}
+			got, hiddenCount := selectProjects(ids, resolve, tt.hideTags, tt.req)
+			if gotIDs := projectIDs(got); !reflect.DeepEqual(gotIDs, tt.want) {
+				t.Errorf("got %v, want %v", gotIDs, tt.want)
+			}
+			if hiddenCount != tt.wantHidden {
+				t.Errorf("hiddenCount = %d, want %d", hiddenCount, tt.wantHidden)
+			}
+			if resolved != tt.wantResolved {
+				t.Errorf("resolved %d projects, want %d", resolved, tt.wantResolved)
+			}
+		})
 	}
 }

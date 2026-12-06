@@ -2,11 +2,9 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 	"strconv"
 
 	"github.com/spf13/cobra"
-	"github.com/gorodulin/prj/internal/config"
 	"github.com/gorodulin/prj/internal/project"
 )
 
@@ -14,6 +12,10 @@ var lastCmd = &cobra.Command{
 	Use:   "last [<N>]",
 	Short: "List the N most recent projects",
 	Long: `List the N most recent projects (default 1), oldest first.
+
+This is a shorthand for "prj list --last <N>": same scope and output flags,
+same results. To combine recency with query terms or --tags, use
+"prj list --last <N>" or "prj find --last <N>".
 
 Recency is the creation order encoded in project IDs, so "prj last 5" shows
 the same projects as "prj list | tail -n 5" in any output format. Only local
@@ -36,48 +38,7 @@ func runLast(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-
-	cfg, err := config.Load(cfgFile)
-	if err != nil {
-		return fmt.Errorf("load config: %w", err)
-	}
-
-	printConfigWarnings(cfg)
-
-	scope := resolveScope(cmd, presenceLocal)
-	formatStr := resolveOutputFormat(cmd, cfg)
-
-	if err := requireConfig(cfg, "projects_folder"); err != nil {
-		return err
-	}
-
-	ids, err := collectIDs(cfg)
-	if err != nil {
-		return err
-	}
-
-	candidates := ids.byPresence(scope.presence)
-	hideTags := scope.activeHideTags(cfg.ListHideTags)
-
-	var projects []project.Project
-	var hiddenCount int
-	if len(hideTags) == 0 {
-		// Trim before resolving so only N projects' metadata is read.
-		projects = resolveProjects(lastN(candidates, n), cfg, ids.localSet)
-	} else {
-		resolve := func(id string) project.Project { return resolveProject(id, cfg, ids.localSet[id]) }
-		projects, hiddenCount = lastNVisible(candidates, n, resolve, hideTags)
-	}
-	if len(projects) == 0 {
-		printNoProjects(ids, scope, hiddenCount)
-		return nil
-	}
-
-	if err := writeProjectList(projects, formatStr, cfg); err != nil {
-		return err
-	}
-	printHiddenHint(os.Stderr, hiddenCount)
-	return nil
+	return runProjectList(cmd, listRequest{defaultPresence: presenceLocal, last: n})
 }
 
 // parseLastCount returns the N argument of "prj last", defaulting to 1.
@@ -92,28 +53,24 @@ func parseLastCount(args []string) (int, error) {
 	return n, nil
 }
 
-// lastN returns the final n IDs, or all of them if there are fewer.
-func lastN(ids []string, n int) []string {
-	if n >= len(ids) {
-		return ids
-	}
-	return ids[len(ids)-n:]
-}
-
-// lastNVisible walks ids newest to oldest, resolving one at a time, until n
-// projects not hidden by hideTags are collected. It returns them oldest
-// first, plus how many hidden projects were skipped along the way. Hidden
-// projects older than the n-th visible one are not resolved or counted.
-func lastNVisible(ids []string, n int, resolve func(id string) project.Project, hideTags []string) ([]project.Project, int) {
+// lastNMatching walks ids newest to oldest, resolving one at a time, until
+// n projects accepted by check are collected. check reports whether to keep
+// the project and, when it does not, whether that is because the project is
+// hidden. It returns the kept projects oldest first, plus how many hidden
+// projects were skipped along the way. Projects older than the n-th kept one
+// are not resolved or counted.
+func lastNMatching(ids []string, n int, resolve func(id string) project.Project, check func(p project.Project) (keep, hidden bool)) ([]project.Project, int) {
 	var newestFirst []project.Project
 	hiddenCount := 0
 	for i := len(ids) - 1; i >= 0 && len(newestFirst) < n; i-- {
 		p := resolve(ids[i])
-		if isHiddenByTags(p, hideTags, nil) {
+		keep, hidden := check(p)
+		if hidden {
 			hiddenCount++
-			continue
 		}
-		newestFirst = append(newestFirst, p)
+		if keep && !hidden {
+			newestFirst = append(newestFirst, p)
+		}
 	}
 
 	oldestFirst := make([]project.Project, len(newestFirst))

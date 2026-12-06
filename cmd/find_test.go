@@ -234,3 +234,76 @@ func TestFind_HideTags(t *testing.T) {
 		})
 	}
 }
+
+func TestFind_Last(t *testing.T) {
+	cfgPath := newHideTagsTestConfig(t)
+
+	tests := []struct {
+		name string
+		args []string
+		want []string // nil expects the no-match message
+	}{
+		{"newest visible match", []string{"p2026", "--last", "1"}, []string{"p20260105a"}},
+		{"oldest first", []string{"p2026", "--last", "2"}, []string{"p20260101a", "p20260105a"}},
+		{"N larger than match count", []string{"p2026", "--last", "9"}, []string{"p20260101a", "p20260105a"}},
+		{"term narrows before trimming", []string{"cli", "--last", "1"}, []string{"p20260101a"}},
+		{"terms OR", []string{"0101", "moto", "--last", "1"}, []string{"p20260105a"}},
+		{"--no-hide", []string{"p2026", "--last", "2", "--no-hide"}, []string{"p20260104a", "p20260105a"}},
+		{"--local", []string{"p2026", "--last", "2", "--local", "--no-hide"}, []string{"p20260102a", "p20260103a"}},
+		{"--tags only", []string{"--tags", "cli", "--last", "1"}, []string{"p20260101a"}},
+		{"--tags lifts hiding for its tag", []string{"--tags", "archived", "--last", "1"}, []string{"p20260104a"}},
+		{"--tags and term", []string{"cli", "--tags", "archived", "--last", "3"}, []string{"p20260102a"}},
+		{"term does not lift hiding", []string{"archived", "--last", "1"}, nil},
+		{"no match", []string{"zzz-no-such", "--last", "3"}, nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append([]string{"find", "--config", cfgPath, "--no-color", "-f", "{{.ID}}"}, tt.args...)
+			stdout, err := runFindCommand(t, args)
+			if err != nil {
+				t.Fatalf("find %v: %v", tt.args, err)
+			}
+			if tt.want == nil {
+				if !strings.Contains(stdout, "No projects match the given query.") {
+					t.Errorf("expected no-match message, got %q", stdout)
+				}
+				return
+			}
+			if got := strings.Fields(stdout); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFind_LastInvalid(t *testing.T) {
+	cfgPath := newHideTagsTestConfig(t)
+
+	tests := []struct {
+		name    string
+		value   string
+		wantErr string
+	}{
+		{"zero", "0", "--last must be a positive integer, got 0"},
+		{"negative", "-2", "--last must be a positive integer, got -2"},
+		{"not a number", "five", "invalid argument"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := runFindCommand(t, []string{"find", "--config", cfgPath, "p2026", "--last=" + tt.value})
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("--last=%s: got error %v, want one containing %q", tt.value, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestFind_LastAloneStillRequiresQuery(t *testing.T) {
+	cfgPath := newHideTagsTestConfig(t)
+	_, err := runFindCommand(t, []string{"find", "--config", cfgPath, "--last", "2"})
+	if err == nil || !strings.Contains(err.Error(), "requires at least one query term or --tags") {
+		t.Errorf("got error %v, want query-required error", err)
+	}
+}
