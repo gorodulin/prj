@@ -1,8 +1,8 @@
 class Prj < Formula
   desc "Projector: project folder, metadata, and link manager"
   homepage "https://github.com/gorodulin/prj"
-  url "https://github.com/gorodulin/prj/archive/refs/tags/v0.14.0.tar.gz"
-  sha256 "e354f753433b7d2bec55d7715c4765481c04451eff368743f3094fa38f8e9fbc"
+  url "https://github.com/gorodulin/prj/archive/refs/tags/v0.14.1.tar.gz"
+  sha256 "ad01e557d50b988626c74e397419ad545bd7a5203b228686245907f3177f9739"
   license "Apache-2.0"
 
   depends_on "go" => :build
