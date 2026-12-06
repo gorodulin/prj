@@ -82,10 +82,10 @@ acme_inc.
 
 A project is linked in every branch that matches its tags. Starting at the
 top, prj follows the folders that share at least one tag with the project
-and puts the link in the deepest such folder of each branch. A project
-tagged cli and golang, with folders Programming/golang and Work/cli, gets a
-link in both (if it is also tagged programming and work: a folder is only
-reached through matching parents).
+and puts the link in the deepest such folder of each branch. A folder is
+only reached through matching parents: with folders Programming/golang and
+Work/cli, a project tagged programming, golang, work and cli gets a link in
+both, while one tagged only golang matches no branch.
 
 If link_sink_name is set (e.g. "_misc"), a folder with that name catches the
 rest: inside a matched folder it receives the projects that match none of

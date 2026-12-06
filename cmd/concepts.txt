@@ -62,7 +62,7 @@ LINKS: A TOPIC TREE FOR BROWSING
 
       Links/
         Programming/      folder name gives the tag "programming"
-          golang/         a project tagged "golang" is linked here
+          golang/         tagged "programming" and "golang": linked here
           _misc/          sink: tagged "programming", no deeper match
         Photo & Video/    two tags: "photo", "video"
         Archived/
@@ -70,7 +70,9 @@ LINKS: A TOPIC TREE FOR BROWSING
   - Folder names become tags: lowercased, spaces become "_", and " & "
     separates several tags.
   - A project is linked in the deepest matching folder of every matching
-    branch, so one project can show up in several places.
+    branch, so one project can show up in several places. A subfolder is
+    reached only through matching parents: tag a Go project "programming"
+    as well as "golang".
   - The sink folder (config key link_sink_name, "_misc" above) catches the
     rest: projects that match a folder but none of its subfolders, and at
     the top level, projects that match nothing.
