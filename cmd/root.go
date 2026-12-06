@@ -40,7 +40,7 @@ const rootLongTemplate = `prj keeps every project at a permanent address; everyt
   edit links by hand.
 
 Find:   prj find <term>  ->  prj info <id>  ->  cd "$(prj path <id>)"
-Create: prj new --title "..." --tags a,b
+Create: prj new --title "..." --tags a,b  ->  prj link <id>
 More:   prj help concepts`
 
 // conceptsPointer closes every help output except the concepts topic itself.

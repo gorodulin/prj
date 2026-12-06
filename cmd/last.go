@@ -17,9 +17,8 @@ This is a shorthand for "prj list --last <N>": same scope and output flags,
 same results. To combine recency with query terms or --tags, use
 "prj list --last <N>" or "prj find --last <N>".
 
-Recency is the creation order encoded in project IDs, so "prj last 5" shows
-the same projects as "prj list | tail -n 5" in any output format. Only local
-projects are considered unless --missing or --all is given.
+Recency is the creation order encoded in project IDs. Only local projects
+are considered unless --missing or --all is given.
 
 Projects tagged with any tag in the list_hide_tags config are skipped, so the N
 most recent visible projects are shown; --no-hide or --all includes them.`,

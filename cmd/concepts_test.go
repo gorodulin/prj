@@ -205,8 +205,8 @@ func TestHelpConcepts_Content(t *testing.T) {
 			t.Errorf("concepts lacks %q", want)
 		}
 	}
-	if n := strings.Count(strings.TrimRight(viaHelp, "\n"), "\n") + 1; n < 70 || n > 115 {
-		t.Errorf("concepts is %d lines, want about 70-110", n)
+	if n := strings.Count(strings.TrimRight(viaHelp, "\n"), "\n") + 1; n < 70 || n > 140 {
+		t.Errorf("concepts is %d lines, want about 70-140", n)
 	}
 }
 

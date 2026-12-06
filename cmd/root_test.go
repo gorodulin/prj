@@ -28,7 +28,7 @@ const approvedRootPitch = `prj keeps every project at a permanent address; every
   edit links by hand.
 
 Find:   prj find <term>  ->  prj info <id>  ->  cd "$(prj path <id>)"
-Create: prj new --title "..." --tags a,b
+Create: prj new --title "..." --tags a,b  ->  prj link <id>
 More:   prj help concepts
 
 Usage:
