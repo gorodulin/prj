@@ -187,14 +187,12 @@ func TestHelpConcepts_Content(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		"WHAT IS A PROJECT",
-		"tightly\n    coupled",
-		"METADATA: TITLES AND TAGS",
-		"metadata-only",
-		`"motorcycle", not "Motorcycles"`,
-		"deepest matching folder",
-		"link_sink_name",
-		"link_exclusive_tags",
+		"PROJECT FOLDERS",
+		"TITLES AND TAGS",
+		"never nested, renamed or moved",
+		"prj itself syncs nothing",
+		"prj link --help",
+		"GOOD HABITS",
 		"list_hide_tags",
 		"--no-hide",
 		"FOR AI AGENTS",
@@ -205,8 +203,8 @@ func TestHelpConcepts_Content(t *testing.T) {
 			t.Errorf("concepts lacks %q", want)
 		}
 	}
-	if n := strings.Count(strings.TrimRight(viaHelp, "\n"), "\n") + 1; n < 70 || n > 140 {
-		t.Errorf("concepts is %d lines, want about 70-140", n)
+	if n := strings.Count(strings.TrimRight(viaHelp, "\n"), "\n") + 1; n < 40 || n > 80 {
+		t.Errorf("concepts is %d lines, want about 40-80", n)
 	}
 }
 

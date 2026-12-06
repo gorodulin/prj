@@ -1,129 +1,62 @@
-prj keeps every project at a permanent address; everything else may change.
-A project's title, topic and grouping drift over the years. Its ID and its
-folder do not.
+A project is a self-contained piece of work, big or tiny: a website, a
+router setup, research for a friend's birthday gift.
 
-WHAT IS A PROJECT
+A project's title and tags change over the years. Its ID and its folder
+do not.
 
-  Any self-contained piece of work you may want to find again: a website,
-  a router setup, a tax return, research for a birthday gift, one PDF worth
-  keeping. Size does not matter.
+PROJECT FOLDERS
 
-  New project, or add to an existing one?
-  - Extend an existing project when the work is the same thing, or tightly
-    coupled to it. Search first: prj find <term>
-  - Otherwise create a new one. A new project costs nothing, and shared
-    tags place it beside related projects in the links tree.
-
-IDS AND THE FLAT FOLDER
-
-  Every project has a permanent ID, and its folder is named by that ID:
+  Every project has a permanent, time-based project ID, such as
 
       {{ID}}
 
-  All project folders are siblings in one projects folder per machine
-  (config key projects_folder). They are never renamed, moved or nested.
-  This gives:
-  - Permanent references. Put the ID in docs, code comments, notes, chats.
-    It still resolves years later: prj info <id>
-  - Stable relative paths. A project can refer to a sibling as ../<id>/...
-    and one project can symlink another.
-  - A timeline. IDs sort by creation time, so the folder listing is a
-    history of the work.
-  - Self-contained units. Everything that belongs to a project is inside
-    its folder; sync, back up or delete it as a whole.
+  Use it to refer to the project in docs, comments and notes.
+  - Every project lives in a project folder named by its ID.
+  - All project folders sit in one flat parent folder per machine.
+  - Project folders are never nested, renamed or moved, so ../<id> paths
+    and relative symlinks between projects keep working (an Ansible
+    project can link to its per-role projects).
+  - Project folders can be synced between machines with external tools
+    (rsync, Syncthing, Resilio). prj itself syncs nothing.
 
-METADATA: TITLES AND TAGS
+TITLES AND TAGS
 
-  Each project has a title and a set of tags. They live in a separate
-  metadata folder (config key metadata_folder), not in the project folder.
-  - Change them only with "prj edit". Never edit metadata files by hand.
-  - prj does not sync anything. Sync the metadata folder between machines
-    with any tool (rsync, Syncthing, Resilio); it is built to merge, so
-    edits made on different machines combine without conflicts.
-  - A project can therefore be metadata-only: known on this machine while
-    its folder is elsewhere. "prj find" searches those too; "prj list"
-    shows local projects (add --missing or --all for the rest).
+  A project may have a title and tags. They live in a separate metadata
+  folder that covers all projects.
+  - Change the title and tags with "prj edit"; never edit the metadata
+    folder by hand.
+  - Sync the metadata folder with the same external tools. It merges
+    without conflicts, so a project can be known on a machine that lacks
+    its folder.
 
-  Titles and tags can change at any time. Only the links tree and hiding
-  depend on them: run "prj link <id>" after a change.
-  - Title: a short reminder of what the project is. It becomes the link
-    name, so prefer a title that is a good file name on any common OS:
-    none of / \ : * ? " < > | and no leading or trailing dot or space.
-  - Tags: repeat the meaningful words of the title, lowercase and singular
-    ("motorcycle", not "Motorcycles"; prj lowercases them). --tags filters
-    and the links tree read tags only, never the title.
-  - Prefer tags that similar or related projects on this machine already
-    use (prj find <term>), and the folder names of the links tree: those
-    are the tags that place a project (see below).
-  - Update tags as the project evolves: prj edit <id> --add-tags a,b
+LINKS
 
-LINKS: A TOPIC TREE FOR BROWSING
-
-  The links folder (config key links_folder) is a derived view, mostly for
-  people browsing in a file manager. You build a tree of ordinary folders
-  named by topic; "prj link" fills it with links to projects by their tags.
+  The links folder is a tree of links to projects, for people to browse.
+  You create ordinary folders named by topic; "prj link" fills them with
+  links by tag.
 
       Links/
-        Programming/      folder name gives the tag "programming"
+        Programming/      tag "programming"
           golang/         tagged "programming" and "golang": linked here
-          _misc/          sink: tagged "programming", no deeper match
-        Photo & Video/    two tags: "photo", "video"
-        Archived/
+        Photo & Video/    tags "photo", "video"
 
-  - Folder names become tags: lowercased, spaces become "_", and " & "
-    separates several tags.
-  - A project is linked in the deepest matching folder of every matching
-    branch, so one project can show up in several places. A subfolder is
-    reached only through matching parents: tag a Go project "programming"
-    as well as "golang".
-  - If the config key link_sink_name is set ("_misc" above), a folder of
-    that name catches the rest: projects that match a folder but none of
-    its subfolders, and at the top level, projects that match nothing.
-  - link_exclusive_tags (e.g. "archived"): if a project has such a tag and
-    is placed in or below a folder for it, it is linked only there and
-    removed from all other folders.
-  - Never create, rename or delete links by hand. Change titles and tags
-    with "prj edit", or rearrange the folders, then run "prj link". The
-    tree holds no data of its own and can be rebuilt at any time.
+  Never edit links by hand; the tree can be rebuilt at any time.
+  Details: prj link --help
 
-HIDDEN AND ARCHIVED PROJECTS
+GOOD HABITS
 
-  The config key list_hide_tags (e.g. "archived,done") hides projects that
-  carry any of these tags from "prj list", "prj find" and "prj last".
-  --no-hide shows them. Commands that take an ID are not affected.
+  - Titles become link names: avoid / \ : * ? " < > | and leading or
+    trailing dots and spaces.
+  - Reuse the tags of related projects (prj find <term>) and the folder
+    names of the links tree.
+  - Update tags as a project evolves, then run "prj link <id>".
+  - To archive a project, give it a tag listed in the config key
+    list_hide_tags: "prj list" and "prj find" then skip it (--no-hide
+    shows it).
 
-  There is no archive command; archiving is a tag. To retire a project:
-      prj config get list_hide_tags        which tags hide a project here
-      prj edit <id> --add-tags archived    add one of them
-      prj link <id>                        update its links
-  The project folder stays where it is. Its links move only if the tag is
-  also in link_exclusive_tags. "prj config list" shows all settings.
+FOR AI AGENTS (unless told otherwise)
 
-FOR AI AGENTS
-
-  Defaults. The user's or the project's instructions override them.
-  - Creating a project is the user's decision: ask first, unless the user
-    has already asked for it or approved it.
-  - After creating a project or changing its title or tags, run:
-    prj link <id>. Best effort: ignore a failure such as links_folder not
-    being configured.
-  - Refer to projects by ID, and pass the ID explicitly: "prj edit" without
-    one edits the project that contains the working directory.
-  - "prj find" matches IDs, titles and tags, not file contents, and several
-    terms widen the search (OR). If nothing turns up, try --no-hide.
-  - Use --json for parsing (find, list, last, info, edit, link). "prj new"
-    prints <id><TAB><path>.
-  - A metadata-only project can be inspected and edited, but its files are
-    not on this machine.
-  - Never rename, move or nest project folders. Never edit the metadata or
-    links folders by hand.
-
-COMMANDS AT A GLANCE
-
-  prj find <term>...                   search all known projects
-  prj list --last 10                   newest local projects ("prj last 10")
-  prj info <id>                        title, tags, path
-  cd "$(prj path <id>)"                go to a project
-  prj new --title "..." --tags a,b     create a project
-  prj edit <id> --add-tags a,b         adjust tags (--set-tags replaces all)
-  prj link [<id>...]                   update links (no ID: all projects)
+  - Create a project only when the user has asked for it or approved it.
+  - After "prj new" or "prj edit", run "prj link <id>" (best effort).
+  - Pass IDs explicitly, and use --json for parsing.
+  - Never move project folders; never edit metadata or links by hand.
