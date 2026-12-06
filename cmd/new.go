@@ -98,6 +98,7 @@ func runNew(cmd *cobra.Command, args []string) (err error) {
 		}
 		s := metadata.Snapshot{
 			TitleSet:    titleSet,
+			Title:       &title,
 			Tags:        tags,
 			TagsAdded:   tags,
 			MachineID:   cfg.MachineID,

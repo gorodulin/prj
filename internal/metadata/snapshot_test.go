@@ -192,3 +192,31 @@ func TestWriteSnapshotNeverOverwrites(t *testing.T) {
 		t.Errorf("first snapshot was overwritten: %s", data)
 	}
 }
+
+func TestWriteSnapshotCarriesTitle(t *testing.T) {
+	title := "Carried"
+	tests := []struct {
+		name string
+		snap Snapshot
+		want string
+	}{
+		{name: "resolved title given", snap: Snapshot{Title: &title}, want: "Carried"},
+		{name: "only intent given", snap: Snapshot{TitleSet: &title}, want: "Carried"},
+		{name: "no title", snap: Snapshot{}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "meta")
+			if _, err := WriteSnapshot(dir, tt.snap); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			snaps, err := ReadSnapshots(dir)
+			if err != nil || len(snaps) != 1 {
+				t.Fatalf("read: %v (%d snapshots)", err, len(snaps))
+			}
+			if snaps[0].Title == nil || *snaps[0].Title != tt.want {
+				t.Errorf("title = %v, want %q", snaps[0].Title, tt.want)
+			}
+		})
+	}
+}

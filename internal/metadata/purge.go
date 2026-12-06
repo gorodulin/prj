@@ -11,7 +11,9 @@ const minSurvivors = 2
 
 // PurgeOldSnapshots deletes snapshots older than retentionDays in the given
 // metadata directory. Safe by design:
-//   - Each snapshot carries full state, so any survivor is a valid head.
+//   - Each snapshot carries full state (tags and the resolved title), so any
+//     survivor is a valid head. Snapshots written before prj 0.14.1 lack the
+//     resolved title; the edit that triggers a purge always writes one.
 //   - Always keeps at least 2 snapshots regardless of age.
 //   - Skips purging entirely if any snapshot has a future timestamp (clock issue).
 //   - retentionDays <= 0 disables purging (returns 0, nil).

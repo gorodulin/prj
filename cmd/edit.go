@@ -380,6 +380,7 @@ func editProject(id string, intent editIntent, cfg config.Config) (editResult, *
 		s := metadata.Snapshot{
 			BasedOn:     basedOn,
 			TitleSet:    intent.titleSet,
+			Title:       &displayTitle,
 			Tags:        newTags,
 			TagsAdded:   tagsAdded,
 			TagsRemoved: tagsRemoved,

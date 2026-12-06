@@ -66,22 +66,33 @@ func LatestHead(snapshots []Snapshot) Meta {
 
 	latest := heads[len(heads)-1]
 
-	// Resolve title: use the latest head's title_set if explicit,
-	// otherwise scan all snapshots in reverse for the most recent explicit title.
-	var title string
-	if latest.TitleSet != nil {
-		title = *latest.TitleSet
-	} else {
-		for i := len(snapshots) - 1; i >= 0; i-- {
-			if snapshots[i].TitleSet != nil {
-				title = *snapshots[i].TitleSet
-				break
-			}
-		}
-	}
-
 	return Meta{
-		Title: title,
+		Title: resolveTitle(snapshots, latest),
 		Tags:  latest.Tags,
 	}
+}
+
+// resolveTitle returns the current title. The most recent explicit title
+// change (title_set) wins, wherever it was made: a later tag-only edit from
+// another machine must not revert it. When no explicit change is left (the
+// snapshot that made it was purged, or the title was never set), the title
+// carried by the latest head is used, then any carried title.
+func resolveTitle(snapshots []Snapshot, latest Snapshot) string {
+	if latest.TitleSet != nil {
+		return *latest.TitleSet
+	}
+	for i := len(snapshots) - 1; i >= 0; i-- {
+		if snapshots[i].TitleSet != nil {
+			return *snapshots[i].TitleSet
+		}
+	}
+	if latest.Title != nil {
+		return *latest.Title
+	}
+	for i := len(snapshots) - 1; i >= 0; i-- {
+		if snapshots[i].Title != nil {
+			return *snapshots[i].Title
+		}
+	}
+	return ""
 }

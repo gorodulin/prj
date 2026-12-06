@@ -152,6 +152,43 @@ func TestLatestHead(t *testing.T) {
 			wantTitle: "Branch A",
 			wantTags:  []string{"b"},
 		},
+		{
+			name: "title-setting snapshot purged: carried title is used",
+			snapshots: []Snapshot{
+				{Filename: "t1.json", BasedOn: []string{"t0.json"}, Title: ptr("Kept"), Tags: []string{"a"}},
+				{Filename: "t2.json", BasedOn: []string{"t1.json"}, Title: ptr("Kept"), Tags: []string{"a", "b"}},
+			},
+			wantTitle: "Kept",
+			wantTags:  []string{"a", "b"},
+		},
+		{
+			name: "rename on one machine survives a later tag edit on another",
+			snapshots: []Snapshot{
+				{Filename: "t0.json", TitleSet: ptr("Old"), Title: ptr("Old")},
+				{Filename: "t1a.json", BasedOn: []string{"t0.json"}, TitleSet: ptr("New"), Title: ptr("New")},
+				{Filename: "t1b.json", BasedOn: []string{"t0.json"}, Title: ptr("Old"), Tags: []string{"b"}},
+			},
+			wantTitle: "New",
+			wantTags:  []string{"b"},
+		},
+		{
+			name: "explicitly cleared title beats a carried one",
+			snapshots: []Snapshot{
+				{Filename: "t0.json", TitleSet: ptr(""), Title: ptr("")},
+				{Filename: "t1.json", BasedOn: []string{"t0.json"}, Title: ptr(""), Tags: []string{"x"}},
+			},
+			wantTitle: "",
+			wantTags:  []string{"x"},
+		},
+		{
+			name: "head from an older prj without carried title: older carried title is used",
+			snapshots: []Snapshot{
+				{Filename: "t1.json", BasedOn: []string{"t0.json"}, Title: ptr("Kept"), Tags: []string{"a"}},
+				{Filename: "t2.json", BasedOn: []string{"t1.json"}, Tags: []string{"b"}},
+			},
+			wantTitle: "Kept",
+			wantTags:  []string{"b"},
+		},
 	}
 
 	for _, tt := range tests {

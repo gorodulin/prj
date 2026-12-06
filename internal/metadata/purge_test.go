@@ -142,3 +142,35 @@ func TestParseSnapshotTimestamp(t *testing.T) {
 		t.Errorf("unexpected date: %v", ts)
 	}
 }
+
+// A title set long ago must survive the purge of the snapshot that set it,
+// because later snapshots carry the resolved title.
+func TestPurgeKeepsTitleAfterTagOnlyEdits(t *testing.T) {
+	dir := t.TempDir()
+	write := func(age time.Duration, body string) {
+		t.Helper()
+		name := time.Now().UTC().Add(-age).Format("20060102T150405Z") + ".json"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+	day := 24 * time.Hour
+	write(400*day, `{"based_on":[],"title_set":"Kept","title":"Kept","tags":[]}`)
+	write(20*day, `{"based_on":[],"title_set":null,"title":"Kept","tags":["a"]}`)
+	write(10*day, `{"based_on":[],"title_set":null,"title":"Kept","tags":["a","b"]}`)
+
+	n, err := PurgeOldSnapshots(dir, 90)
+	if err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("purged %d snapshots, want 1", n)
+	}
+	snaps, err := ReadSnapshots(dir)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if got := LatestHead(snaps).Title; got != "Kept" {
+		t.Errorf("title after purge = %q, want %q", got, "Kept")
+	}
+}

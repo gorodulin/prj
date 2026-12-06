@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 - `prj --help` no longer repeats the concepts: it opens with one line about
   the tool and tells the reader to run `prj help concepts`.
+- Metadata snapshots now carry the resolved title in a new `title` field,
+  next to `title_set` (which still records whether the edit changed the
+  title). Older prj versions ignore the field.
+
+### Fixed
+- With `retention_days` set, a project could lose its title: once the
+  snapshot that set it was purged behind two or more tag-only edits, no
+  remaining snapshot held the title. Every edit now carries the title
+  forward. Upgrade prj on every machine that shares the metadata folder;
+  older versions still write snapshots without it.
 
 ## [0.14.0] - 2026-12-06
 

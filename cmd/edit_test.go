@@ -1015,3 +1015,45 @@ func TestEdit_HelpNamesCanonicalFlags(t *testing.T) {
 		}
 	}
 }
+
+// With retention on, the snapshot that set the title is eventually purged.
+// Tag-only edits must carry the title forward so it is not lost.
+func TestEditProject_TitleSurvivesPurgeAfterTagOnlyEdits(t *testing.T) {
+	cfg, _ := newEditTestCfg(t)
+	id := "p20260101a"
+	mustMkProjectDir(t, cfg, id)
+	dir := cfg.MetadataDir(id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir metadata: %v", err)
+	}
+	// Written by an older prj: explicit title, no carried "title" field.
+	seed := `{"based_on":[],"title_set":"Kept","tags":[],"tags_added":[],"tags_removed":[],"version":1}`
+	if err := os.WriteFile(filepath.Join(dir, "20200101T000000Z.json"), []byte(seed), 0o644); err != nil {
+		t.Fatalf("write seed: %v", err)
+	}
+
+	for _, tag := range []string{"one", "two"} {
+		if _, perr := editProject(id, editIntent{tagsAdd: []string{tag}}, cfg); perr != nil {
+			t.Fatalf("edit --add-tags %s: %+v", tag, perr)
+		}
+	}
+
+	snaps, err := metadata.ReadSnapshots(dir)
+	if err != nil {
+		t.Fatalf("read snapshots: %v", err)
+	}
+	if len(snaps) != 2 {
+		t.Fatalf("snapshots = %d, want 2 (the seed purged)", len(snaps))
+	}
+	for _, s := range snaps {
+		if s.TitleSet != nil {
+			t.Errorf("%s: title_set = %q, want null for a tag-only edit", s.Filename, *s.TitleSet)
+		}
+		if s.Title == nil || *s.Title != "Kept" {
+			t.Errorf("%s: carried title = %v, want Kept", s.Filename, s.Title)
+		}
+	}
+	if got := metadata.LatestHead(snaps).Title; got != "Kept" {
+		t.Errorf("title after purge = %q, want Kept", got)
+	}
+}

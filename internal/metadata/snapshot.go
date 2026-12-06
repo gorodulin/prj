@@ -18,7 +18,14 @@ var snapshotFilenameRe = regexp.MustCompile(`^\d{8}T\d{6}Z\.json$`)
 type Snapshot struct {
 	Filename    string   // e.g. "20251028T232210Z.json"
 	BasedOn     []string `json:"based_on"`
-	TitleSet    *string  `json:"title_set"`
+	// TitleSet is the intent of this edit: nil when the edit did not touch
+	// the title. It lets a title edit and a tag edit made on different
+	// machines merge without one reverting the other.
+	TitleSet *string `json:"title_set"`
+	// Title is the resolved title at the time of this edit, written by every
+	// edit so that a snapshot stays usable after older ones are purged. Nil
+	// in snapshots written before prj 0.14.1.
+	Title       *string  `json:"title"`
 	Tags        []string `json:"tags"`
 	TagsAdded   []string `json:"tags_added"`
 	TagsRemoved []string `json:"tags_removed"`
@@ -75,6 +82,7 @@ func readSnapshotFile(path string) (Snapshot, error) {
 	var raw struct {
 		BasedOn     json.RawMessage `json:"based_on"`
 		TitleSet    *string         `json:"title_set"`
+		Title       *string         `json:"title"`
 		Tags        []string        `json:"tags"`
 		TagsAdded   []string        `json:"tags_added"`
 		TagsRemoved []string        `json:"tags_removed"`
@@ -89,6 +97,7 @@ func readSnapshotFile(path string) (Snapshot, error) {
 
 	s := Snapshot{
 		TitleSet:    raw.TitleSet,
+		Title:       raw.Title,
 		Tags:        raw.Tags,
 		TagsAdded:   raw.TagsAdded,
 		TagsRemoved: raw.TagsRemoved,
@@ -129,6 +138,7 @@ func WriteSnapshot(dir string, s Snapshot) (string, error) {
 	out := struct {
 		BasedOn     []string `json:"based_on"`
 		TitleSet    *string  `json:"title_set"`
+		Title       string   `json:"title"`
 		Tags        []string `json:"tags"`
 		TagsAdded   []string `json:"tags_added"`
 		TagsRemoved []string `json:"tags_removed"`
@@ -144,6 +154,14 @@ func WriteSnapshot(dir string, s Snapshot) (string, error) {
 		MachineID:   s.MachineID,
 		MachineName: s.MachineName,
 		Version:     s.Version,
+	}
+
+	// Every snapshot carries the resolved title. A caller that only states
+	// the intent gets it copied.
+	if s.Title != nil {
+		out.Title = *s.Title
+	} else if s.TitleSet != nil {
+		out.Title = *s.TitleSet
 	}
 
 	// Ensure nil slices become [] in JSON, not null.
