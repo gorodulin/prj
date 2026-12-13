@@ -13,7 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   local time. With a date alone, the project comes after the projects that
   already exist for that day. Future dates are refused, as are times the
   configured format cannot encode (`KSUID` before 2014-05-13, `ULID` and
-  `UUIDv7` before 1970).
+  `UUIDv7` before 1970). Known limits:
+  - Under `aYYYYMMDDb`, a value with an explicit UTC offset keeps the date
+    as typed. With an offset far ahead of yours (e.g. `+14:00`), the ID can
+    be dated one day after your local today.
+  - With a date alone, if that day's last project was created in the final
+    second of the day, the order of the two is not guaranteed.
 - `prj info`, `prj edit`, `prj link` and `prj fixrefs` accept IDs separated
   by commas as well as spaces: `prj edit a,b --add-tags x`. An empty ID
   argument is still an error and never stands for the current project.
@@ -24,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A new `aYYYYMMDDb` ID takes the suffix after the highest one of its day:
   with `a` and `c` present, the next ID is `d`, not `b`. A free suffix may
   belong to a project created elsewhere that has not arrived yet.
+
+### Removed
+- The `hide_tags` config key, deprecated in 0.14.0. Use `list_hide_tags`; a
+  leftover `hide_tags` entry in the config file is now ignored, and
+  `prj config get/set hide_tags` reports an unknown key.
 
 ### Fixed
 - The date of an `aYYYYMMDDb` ID is shown exactly as written in the ID, on

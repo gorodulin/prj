@@ -351,6 +351,12 @@ prj new --date 2019-03-14T15:30:45+02:00  # explicit UTC offset
 - `aYYYYMMDDb` uses only the date. `KSUID` cannot encode a time before
   2014-05-13, `ULID` and `UUIDv7` before 1970.
 - Only the ID is backdated; the metadata records when you ran the command.
+- Known limits:
+  - Under `aYYYYMMDDb`, a value with an explicit UTC offset keeps the date
+    as typed. With an offset far ahead of yours (e.g. `+14:00`), the ID can
+    be dated one day after your local today.
+  - With a date alone, if that day's last project was created in the final
+    second of the day, the order of the two is not guaranteed.
 
 `--readme` creates a `README.md` with YAML front matter:
 ```markdown
@@ -722,7 +728,7 @@ enable additional features.
 | `link_title_format` | Go template for link names. Fields: `{{.Title}}`, `{{.ID}}`. Supports same functions as `list_format` (`date`, `upper`, `lower`, etc.). Old `{token}` syntax is auto-migrated |
 | `list_format` | Default output format for `prj list`: `json`, `jsonl`, or a Go template (e.g. `"{{.ID}}\t{{.Title}}"`). Overridden by `--format` flag |
 | `link_sink_name` | Fallback folder name for projects that match no tag-based folder (empty = disabled) |
-| `list_hide_tags` | Projects with any of these tags are hidden from `prj list`, `prj find`, and `prj last` unless `--no-hide`, `--all`, or a matching `--tags` is given. Stored as a JSON array; set with a comma-separated list (`prj config set list_hide_tags archived,done`), clear with `prj config set list_hide_tags ""`. Tags are lowercased and `#` is stripped. Unset = nothing hidden. Named `hide_tags` before 0.14; the old key is still read, with a warning, until the next release |
+| `list_hide_tags` | Projects with any of these tags are hidden from `prj list`, `prj find`, and `prj last` unless `--no-hide`, `--all`, or a matching `--tags` is given. Stored as a JSON array; set with a comma-separated list (`prj config set list_hide_tags archived,done`), clear with `prj config set list_hide_tags ""`. Tags are lowercased and `#` is stripped. Unset = nothing hidden |
 | `link_exclusive_tags` | Tags whose folders are exclusive in the links tree: a project that lands in or below a folder matching one of these tags is linked only there. Same value format as `list_hide_tags`. Unset = no exclusive folders |
 | `color` | Colored output mode: `auto` (default, on when stdout is a TTY), `always`, or `never`. Overridden per-invocation by the global `--color=auto\|always\|never` flag; the global `--no-color` flag overrides both. Precedence: `--no-color` → `--color` → this config field → TTY auto-detect |
 
