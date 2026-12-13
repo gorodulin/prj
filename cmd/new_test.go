@@ -123,7 +123,7 @@ func TestNew_HelpDescribesOutputAndTags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new --help: %v", err)
 	}
-	for _, want := range []string{"<id><TAB><path>", "canonical form", "file name", "--date", "local time", conceptsPointer} {
+	for _, want := range []string{"<id><TAB><path>", "canonical form", "file name", "backdate the project", "(default: today)", "times are local", conceptsPointer} {
 		if !strings.Contains(out, want) {
 			t.Errorf("new help lacks %q:\n%s", want, out)
 		}

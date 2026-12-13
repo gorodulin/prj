@@ -28,10 +28,8 @@ not "Motorcycles"); prefer tags that similar projects already use (check
 with "prj find"). Then run "prj link <id>" to place the project in the
 links tree.
 
---date registers a project that started earlier: its ID carries that date
-instead of today's. Give a date (2019-03-14) or a date and time
-("2019-03-14 15:30"), in local time. With a date alone, the project comes
-after the projects that already exist for that day.`,
+With --date alone (no time), the project comes after those already created
+that day; times are local.`,
 	RunE:  runNew,
 }
 
@@ -40,7 +38,7 @@ func init() {
 	newCmd.Flags().String("title", "", "project title")
 	newCmd.Flags().String("tags", "", "comma-separated tags")
 	newCmd.Flags().Bool("readme", false, "create README.md with front matter")
-	newCmd.Flags().String("date", "", `creation date, or date and time, in the past (e.g. 2019-03-14, "2019-03-14 15:30")`)
+	newCmd.Flags().String("date", "", `backdate the project: YYYY-MM-DD or "YYYY-MM-DD HH:MM" (default: today)`)
 }
 
 func runNew(cmd *cobra.Command, args []string) (err error) {
