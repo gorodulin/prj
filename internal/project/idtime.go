@@ -5,10 +5,11 @@ import (
 	"time"
 )
 
-// ParseIDTime extracts the creation timestamp from a project ID.
+// ParseIDTime extracts the creation time from a project ID, in local time.
 // It auto-detects the ID format using the known regex patterns.
-// For aYYYYMMDDb, the returned time is midnight UTC on the embedded date.
-// For ULID/UUIDv7/KSUID, the returned time is the exact encoded timestamp (UTC).
+// aYYYYMMDDb encodes a calendar date, returned as local noon of that date,
+// so formatting the result yields the date written in the ID on any machine.
+// ULID, UUIDv7 and KSUID encode an instant.
 // Returns zero time and false if the ID format is not recognized or parsing fails.
 func ParseIDTime(id string) (time.Time, bool) {
 	for format, pat := range idPatterns {
@@ -48,7 +49,15 @@ func parseAYMDbTime(id string) (time.Time, bool) {
 	if err != nil {
 		return time.Time{}, false
 	}
-	return t, true
+	return noonOn(t, time.Local), true
+}
+
+// noonOn returns noon of t's calendar date, in loc: the time.Time form of a
+// calendar date. Noon rather than midnight because local midnight does not
+// exist on days when daylight saving time starts at midnight.
+func noonOn(t time.Time, loc *time.Location) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 12, 0, 0, 0, loc)
 }
 
 func parseULIDTime(id string) (time.Time, bool) {
@@ -64,7 +73,7 @@ func parseULIDTime(id string) (time.Time, bool) {
 		}
 		ms = (ms << 5) | uint64(v)
 	}
-	return time.UnixMilli(int64(ms)).UTC(), true
+	return time.UnixMilli(int64(ms)).Local(), true
 }
 
 func parseUUIDv7Time(id string) (time.Time, bool) {
@@ -82,7 +91,7 @@ func parseUUIDv7Time(id string) (time.Time, bool) {
 		}
 		ms = (ms << 4) | uint64(v)
 	}
-	return time.UnixMilli(int64(ms)).UTC(), true
+	return time.UnixMilli(int64(ms)).Local(), true
 }
 
 const ksuidEpoch = 1400000000 // 2014-05-13T16:53:20Z
@@ -117,7 +126,7 @@ func parseKSUIDTime(id string) (time.Time, bool) {
 		decoded[i], decoded[j] = decoded[j], decoded[i]
 	}
 	ts := uint32(decoded[0])<<24 | uint32(decoded[1])<<16 | uint32(decoded[2])<<8 | uint32(decoded[3])
-	return time.Unix(int64(ts)+ksuidEpoch, 0).UTC(), true
+	return time.Unix(int64(ts)+ksuidEpoch, 0).Local(), true
 }
 
 func crockfordValue(c byte) int {

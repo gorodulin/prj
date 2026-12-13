@@ -210,9 +210,9 @@ func infoProject(id string, cfg config.Config) (infoResult, *IDError) {
 		HasReadme: hasReadme,
 	}
 	if hasTime {
-		res.Date = idTime.Local().Format("2006-01-02")
+		res.Date = idTime.Format("2006-01-02")
 		if !isDateOnly {
-			res.DateTimeUTC = idTime.Format(time.RFC3339)
+			res.DateTimeUTC = idTime.UTC().Format(time.RFC3339)
 		}
 	}
 	return res, nil

@@ -87,8 +87,12 @@ func TestSampleProjectID_ValidForFormat(t *testing.T) {
 			if !ok {
 				t.Fatalf("ParseIDTime(%q) failed", id)
 			}
-			if y, m, d := got.UTC().Date(); y != 2000 || m != time.December || d != 31 {
-				t.Errorf("sample %q encodes %s, want %s", id, got.UTC().Format("2006-01-02"), sampleDate.Format("2006-01-02"))
+			// A calendar date reads the same everywhere; an instant is checked in UTC.
+			if tt.idType != project.FormatAYMDb {
+				got = got.UTC()
+			}
+			if y, m, d := got.Date(); y != 2000 || m != time.December || d != 31 {
+				t.Errorf("sample %q encodes %s, want %s", id, got.Format("2006-01-02"), sampleDate.Format("2006-01-02"))
 			}
 		})
 	}

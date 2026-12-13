@@ -73,7 +73,7 @@ func FuncMap(color bool) template.FuncMap {
 			if !ok {
 				return ""
 			}
-			return t.Local().Format(dateReplacer.Replace(format))
+			return t.Format(dateReplacer.Replace(format))
 		},
 		"flag": func(b bool) string {
 			if b {
