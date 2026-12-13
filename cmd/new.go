@@ -26,7 +26,12 @@ Prefer a title that works as a file name (it becomes the link name). Tags
 should repeat the title's meaningful words in canonical form ("motorcycle",
 not "Motorcycles"); prefer tags that similar projects already use (check
 with "prj find"). Then run "prj link <id>" to place the project in the
-links tree.`,
+links tree.
+
+--date registers a project that started earlier: its ID carries that date
+instead of today's. Give a date (2019-03-14) or a date and time
+("2019-03-14 15:30"), in local time. With a date alone, the project comes
+after the projects that already exist for that day.`,
 	RunE:  runNew,
 }
 
@@ -35,6 +40,7 @@ func init() {
 	newCmd.Flags().String("title", "", "project title")
 	newCmd.Flags().String("tags", "", "comma-separated tags")
 	newCmd.Flags().Bool("readme", false, "create README.md with front matter")
+	newCmd.Flags().String("date", "", `creation date, or date and time, in the past (e.g. 2019-03-14, "2019-03-14 15:30")`)
 }
 
 func runNew(cmd *cobra.Command, args []string) (err error) {
@@ -62,7 +68,12 @@ func runNew(cmd *cobra.Command, args []string) (err error) {
 		return err
 	}
 
-	newID, err := project.GenerateID(cfg.ProjectIDType, cfg.ProjectIDPrefix, ids.all, time.Now().UTC())
+	at, err := creationTime(flagString(cmd, "date"), ids.all, time.Now())
+	if err != nil {
+		return err
+	}
+
+	newID, err := project.GenerateID(cfg.ProjectIDType, cfg.ProjectIDPrefix, ids.all, at)
 	if err != nil {
 		return fmt.Errorf("generate project ID: %w", err)
 	}
@@ -118,6 +129,36 @@ func runNew(cmd *cobra.Command, args []string) (err error) {
 
 	fmt.Printf("%s\t%s\n", newID, projPath)
 	return nil
+}
+
+// creationTime resolves the --date value to the time the new ID encodes:
+// now when the flag is not given, otherwise a time in the past, read in
+// now's location. A date without a time gets a time of its own, after the
+// existing projects of that day.
+func creationTime(raw string, existing []string, now time.Time) (time.Time, error) {
+	if raw == "" {
+		return now, nil
+	}
+	t, hasTime, err := text.ParseDateTime(raw, now.Location())
+	if err != nil {
+		return time.Time{}, fmt.Errorf("--date: %w", err)
+	}
+	if hasTime {
+		if t.After(now) {
+			return time.Time{}, fmt.Errorf("--date: %s is in the future", raw)
+		}
+		return t, nil
+	}
+
+	// A date alone is noon of that day, so compare days, not instants.
+	const day = "20060102"
+	if t.Format(day) > now.Format(day) {
+		return time.Time{}, fmt.Errorf("--date: %s is in the future", raw)
+	}
+	if t = project.NextTimeOnDay(t, existing); t.After(now) {
+		return now, nil
+	}
+	return t, nil
 }
 
 func flagString(cmd *cobra.Command, name string) string {

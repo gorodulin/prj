@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `prj new --date` creates a project dated in the past, under any ID format.
+  Give a date (`2019-03-14`) or a date and time (`"2019-03-14 15:30"`), in
+  local time. With a date alone, the project comes after the projects that
+  already exist for that day. Future dates are refused, as are times the
+  configured format cannot encode (`KSUID` before 2014-05-13, `ULID` and
+  `UUIDv7` before 1970).
+
+### Changed
+- A new `aYYYYMMDDb` ID carries the local calendar date instead of the UTC
+  date. The two differ only within your UTC offset of midnight.
+- A new `aYYYYMMDDb` ID takes the suffix after the highest one of its day:
+  with `a` and `c` present, the next ID is `d`, not `b`. A free suffix may
+  belong to a project created elsewhere that has not arrived yet.
+
+### Fixed
+- The date of an `aYYYYMMDDb` ID is shown exactly as written in the ID, on
+  every machine. West of UTC, `prj info`, the `date` template function and
+  link names showed the previous day.
+
 ## [0.14.1] - 2026-12-06
 
 ### Changed

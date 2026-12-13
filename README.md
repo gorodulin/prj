@@ -334,6 +334,24 @@ Output: `<id><TAB><path>` (tab-separated, for use in scripts).
 id=$(prj new --title "Experiment" | cut -f1)
 ```
 
+`--date` registers a project that started earlier: its ID carries that date
+instead of today's.
+
+```bash
+prj new --date 2019-03-14                 # day known
+prj new --date "2019-03-14 15:30"         # time known
+prj new --date 2019-03-14T15:30:45+02:00  # explicit UTC offset
+```
+
+- The value is read in local time unless it carries an offset. It must not
+  be in the future; a year or a month alone is not accepted.
+- With a date alone, the project comes after the projects that already exist
+  for that day, so several projects backdated to one day keep the order in
+  which you created them.
+- `aYYYYMMDDb` uses only the date. `KSUID` cannot encode a time before
+  2014-05-13, `ULID` and `UUIDv7` before 1970.
+- Only the ID is backdated; the metadata records when you ran the command.
+
 `--readme` creates a `README.md` with YAML front matter:
 ```markdown
 ---
@@ -778,7 +796,9 @@ date-based, short and readable (`prj20260402a`). You can create folders
 by hand and instantly see when a project was started. The prefix is
 configurable via `project_id_prefix` (default: `prj`). Proven in practice
 over 20 years of personal project management. Not globally unique across
-machines — requires scanning existing IDs to avoid collisions.
+machines — requires scanning existing IDs to avoid collisions. The date is
+your local calendar date, shown as written on every machine; a new ID takes
+the suffix after the highest one of its day, never a free one below it.
 
 **UUIDv7** — use if your tooling expects standard UUIDs. Same time precision
 as ULID but longer (36 chars with dashes).
