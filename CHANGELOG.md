@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   already exist for that day. Future dates are refused, as are times the
   configured format cannot encode (`KSUID` before 2014-05-13, `ULID` and
   `UUIDv7` before 1970).
+- `prj info`, `prj edit`, `prj link` and `prj fixrefs` accept IDs separated
+  by commas as well as spaces: `prj edit a,b --add-tags x`. An empty ID
+  argument is still an error and never stands for the current project.
 
 ### Changed
 - A new `aYYYYMMDDb` ID carries the local calendar date instead of the UTC

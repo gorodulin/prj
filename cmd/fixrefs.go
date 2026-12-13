@@ -26,7 +26,9 @@ ID is rebuilt as a relative path; the suffix after the ID is preserved. The
 target need not exist.
 
 Default is a dry-run preview; pass --apply to rewrite. "current" resolves to the
-project containing the working directory (single ID only).`,
+project containing the working directory (single ID only).
+
+` + idListHelp,
 	Args: cobra.MinimumNArgs(1),
 	RunE: runFixrefs,
 }
@@ -78,7 +80,7 @@ func runFixrefs(cmd *cobra.Command, args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	ids := dedupeStrings(args)
+	ids := parseIDArgs(args)
 	bulk := len(ids) > 1
 
 	var reports []fixrefsProjectReport

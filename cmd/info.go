@@ -29,7 +29,9 @@ var infoCmd = &cobra.Command{
 	Long: `Display information about one or more projects.
 
 With no arguments, shows the project containing the current working
-directory (same as "prj info current").`,
+directory (same as "prj info current").
+
+` + idListHelp,
 	Args: cobra.ArbitraryArgs,
 	RunE: runInfo,
 }
@@ -54,11 +56,10 @@ func runInfo(cmd *cobra.Command, args []string) error {
 		return infoError(jsonOut, jsonlOut, errConfigLoadFailed, err.Error())
 	}
 
-	if len(args) == 0 {
-		args = []string{"current"}
+	deduped := parseIDArgs(args)
+	if len(deduped) == 0 {
+		deduped = []string{"current"}
 	}
-
-	deduped := dedupeStrings(args)
 	if len(deduped) == 1 {
 		return runInfoSingle(deduped[0], cfg, jsonOut, jsonlOut)
 	}

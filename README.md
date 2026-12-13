@@ -368,7 +368,8 @@ title.
 
 ### `prj edit [<project-id>...]`
 
-Edit project metadata (title and/or tags). Accepts one or more IDs.
+Edit project metadata (title and/or tags). Accepts one or more IDs,
+separated by spaces or commas (`prj edit a b` or `prj edit a,b`).
 
 ```bash
 prj edit prj20260402a --title "New Title"           # set title
@@ -450,8 +451,9 @@ stderr `DRY RUN — no metadata written` banner.
 
 ### `prj info [<project-id>...]`
 
-Display project details. Accepts one or more IDs; with no arguments, shows
-the project containing the current working directory.
+Display project details. Accepts one or more IDs, separated by spaces or
+commas; with no arguments, shows the project containing the current working
+directory.
 
 ```bash
 prj info                                    # project in cwd
@@ -510,7 +512,8 @@ per-ID failure. Mutually exclusive with `--json`.
 
 ### `prj link [<project-id>...]`
 
-Sync project links in a user-organized folder tree.
+Sync project links in a user-organized folder tree. Several IDs can be
+separated by spaces or commas.
 
 ```bash
 prj link                    # sync all projects
@@ -631,7 +634,8 @@ Invalid ID format always errors regardless of `--strict`.
 ### `prj fixrefs <project-id> [<project-id>...]`
 
 Repair cross-project symlinks inside project folders, rewriting their targets
-as machine-independent relative paths.
+as machine-independent relative paths. Several IDs can be separated by spaces
+or commas.
 
 Stable sibling paths let you symlink one project from another (e.g. a playbook
 project pointing at a shared Ansible-role project). When such links are created

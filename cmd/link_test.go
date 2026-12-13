@@ -171,6 +171,12 @@ func TestPlanLink_IDs(t *testing.T) {
 			wantCreated:   []string{"p20260102b"},
 		},
 		{
+			name:          "comma-separated IDs",
+			args:          []string{"p20260103c,p20260101a"},
+			wantRequested: []string{"p20260103c", "p20260101a"},
+			wantCreated:   []string{"p20260101a", "p20260103c"},
+		},
+		{
 			name:          "several IDs",
 			args:          []string{"p20260103c", "p20260101a"},
 			wantRequested: []string{"p20260103c", "p20260101a"},

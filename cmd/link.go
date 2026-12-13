@@ -105,7 +105,9 @@ are ever touched; other files and folders are left alone and reported as
 conflicts when they are in the way.
 
 Use --dry-run to preview, and --json or --jsonl for machine-readable
-output grouped by project.`,
+output grouped by project.
+
+` + idListHelp,
 	Args: cobra.ArbitraryArgs,
 	RunE: runLink,
 }
@@ -261,7 +263,7 @@ func planLink(cfg config.Config, args []string, opts linkOptions) (*linkPlan, *T
 	}
 
 	// "current" is resolved only when it is the single requested ID.
-	rawIDs := dedupeStrings(args)
+	rawIDs := parseIDArgs(args)
 	if len(rawIDs) == 1 && rawIDs[0] == "current" {
 		id, err := expandProjectID(rawIDs[0], cfg)
 		if err != nil {

@@ -4,7 +4,11 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"strings"
 )
+
+// idListHelp closes the long help of every command that takes several IDs.
+const idListHelp = "Several IDs can be separated by spaces or commas."
 
 // Shared error codes for the bulk-IDs commands (`info`, `edit`). Command-
 // specific codes (e.g. errCurrentUnsupportedBulk, errTitleUnsupportedBulk)
@@ -95,17 +99,33 @@ func exitOnPartialFailure(errCount int) {
 	}
 }
 
-// dedupeStrings returns the input slice with later duplicates removed,
-// preserving first-occurrence order. Returns []string{} for empty input.
-func dedupeStrings(in []string) []string {
-	seen := make(map[string]bool, len(in))
-	out := make([]string, 0, len(in))
-	for _, s := range in {
-		if seen[s] {
-			continue
+// parseIDArgs turns command-line arguments into project IDs. An argument
+// may hold several IDs separated by commas; surrounding spaces and empty
+// pieces are dropped, and later duplicates are removed, keeping
+// first-occurrence order. An argument with no ID in it ("" or ",") is kept
+// as is, so it fails as an invalid ID instead of vanishing: no arguments
+// can mean "the current project", an empty one must not.
+// Returns []string{} for no arguments.
+func parseIDArgs(args []string) []string {
+	seen := make(map[string]bool, len(args))
+	ids := make([]string, 0, len(args))
+	add := func(id string) {
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
 		}
-		seen[s] = true
-		out = append(out, s)
 	}
-	return out
+	for _, arg := range args {
+		found := false
+		for _, piece := range strings.Split(arg, ",") {
+			if id := strings.TrimSpace(piece); id != "" {
+				add(id)
+				found = true
+			}
+		}
+		if !found {
+			add(arg)
+		}
+	}
+	return ids
 }

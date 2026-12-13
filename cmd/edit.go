@@ -55,7 +55,9 @@ Tags are comma-separated:
 --add-tags and --remove-tags can be combined with each other, but not with
 --set-tags. --add-tag and --remove-tag are aliases of the plural flags.
 
-After changing tags, run "prj link <id>" to update the links tree.`,
+After changing tags, run "prj link <id>" to update the links tree.
+
+` + idListHelp,
 	Args: cobra.ArbitraryArgs,
 	RunE: runEdit,
 }
@@ -101,7 +103,7 @@ func runEdit(cmd *cobra.Command, args []string) error {
 		return editError(jsonOut, jsonlOut, errConfigLoadFailed, err.Error())
 	}
 
-	deduped := dedupeStrings(args)
+	deduped := parseIDArgs(args)
 	bulk := len(deduped) > 1
 
 	intent := buildIntent(cmd)
