@@ -3,6 +3,7 @@ package linktree
 import (
 	"testing"
 	"text/template"
+	"time"
 
 	"github.com/gorodulin/prj/internal/format"
 )
@@ -115,6 +116,11 @@ func TestMigrateOldFormat(t *testing.T) {
 }
 
 func TestResolveNames(t *testing.T) {
+	// The date of a timestamp ID is shown in local time; pin the zone.
+	local := time.Local
+	time.Local = time.UTC
+	t.Cleanup(func() { time.Local = local })
+
 	tests := []struct {
 		name     string
 		projects []ProjectEntry
