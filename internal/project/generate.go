@@ -28,17 +28,25 @@ func GenerateID(idFormat, prefix string, existing []string, at time.Time) (strin
 	}
 }
 
+// generateAYMDb returns the ID after the latest existing one of the same
+// prefix and date. A free suffix below the latest is never reused: it may
+// belong to a project that has not reached this machine yet.
 func generateAYMDb(prefix string, existing []string, at time.Time) string {
-	existingSet := make(map[string]bool, len(existing))
+	head := prefix + at.Format(aYMDbDateLayout)
+
+	latest := ""
 	for _, id := range existing {
-		existingSet[id] = true
+		if idHead, _ := splitAYMDbSuffix(id); idHead != head {
+			continue
+		}
+		if latest == "" || CompareIDs(id, latest) > 0 {
+			latest = id
+		}
 	}
 
-	dateStr := at.Format(aYMDbDateLayout)
-
 	for i := 0; ; i++ {
-		candidate := prefix + dateStr + base26Suffix(i)
-		if !existingSet[candidate] {
+		candidate := head + base26Suffix(i)
+		if latest == "" || CompareIDs(candidate, latest) > 0 {
 			return candidate
 		}
 	}

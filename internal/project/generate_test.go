@@ -55,16 +55,40 @@ func TestGenerateID(t *testing.T) {
 		}
 	})
 
-	t.Run("skips non-contiguous", func(t *testing.T) {
+	t.Run("suffix letters are never reused", func(t *testing.T) {
 		existing := []string{
 			"prj" + today + "a",
-			"prj" + today + "c", // b is free
+			"prj" + today + "c", // b is free, and stays free
 		}
 		id, err := GenerateID(FormatAYMDb, "prj", existing, at)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := "prj" + today + "b"
+		want := "prj" + today + "d"
+		if id != want {
+			t.Errorf("got %q, want %q", id, want)
+		}
+	})
+
+	t.Run("suffix grows a letter after z", func(t *testing.T) {
+		existing := []string{"prj" + today + "b", "prj" + today + "z"}
+		id, err := GenerateID(FormatAYMDb, "prj", existing, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "prj" + today + "aa"
+		if id != want {
+			t.Errorf("got %q, want %q", id, want)
+		}
+	})
+
+	t.Run("other dates and prefixes do not count", func(t *testing.T) {
+		existing := []string{"prj20190313f", "prj20190315c", "x" + today + "k"}
+		id, err := GenerateID(FormatAYMDb, "prj", existing, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "prj" + today + "a"
 		if id != want {
 			t.Errorf("got %q, want %q", id, want)
 		}
