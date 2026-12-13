@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/gorodulin/prj/internal/config"
@@ -61,7 +62,7 @@ func runNew(cmd *cobra.Command, args []string) (err error) {
 		return err
 	}
 
-	newID, err := project.GenerateID(cfg.ProjectIDType, ids.all, cfg.ProjectIDPrefix)
+	newID, err := project.GenerateID(cfg.ProjectIDType, cfg.ProjectIDPrefix, ids.all, time.Now().UTC())
 	if err != nil {
 		return fmt.Errorf("generate project ID: %w", err)
 	}

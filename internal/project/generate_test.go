@@ -1,6 +1,7 @@
 package project
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -25,10 +26,11 @@ func TestBase26Suffix(t *testing.T) {
 }
 
 func TestGenerateID(t *testing.T) {
-	today := time.Now().UTC().Format("20060102")
+	at := time.Date(2019, 3, 14, 15, 30, 45, 0, time.UTC)
+	today := "20190314"
 
-	t.Run("first ID for today", func(t *testing.T) {
-		id, err := GenerateID(FormatAYMDb, nil, "prj")
+	t.Run("first ID for the date", func(t *testing.T) {
+		id, err := GenerateID(FormatAYMDb, "prj", nil, at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -43,7 +45,7 @@ func TestGenerateID(t *testing.T) {
 			"prj" + today + "a",
 			"prj" + today + "b",
 		}
-		id, err := GenerateID(FormatAYMDb, existing, "prj")
+		id, err := GenerateID(FormatAYMDb, "prj", existing, at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,7 +60,7 @@ func TestGenerateID(t *testing.T) {
 			"prj" + today + "a",
 			"prj" + today + "c", // b is free
 		}
-		id, err := GenerateID(FormatAYMDb, existing, "prj")
+		id, err := GenerateID(FormatAYMDb, "prj", existing, at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,7 +71,7 @@ func TestGenerateID(t *testing.T) {
 	})
 
 	t.Run("custom prefix", func(t *testing.T) {
-		id, err := GenerateID(FormatAYMDb, nil, "x")
+		id, err := GenerateID(FormatAYMDb, "x", nil, at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +82,7 @@ func TestGenerateID(t *testing.T) {
 	})
 
 	t.Run("unsupported format", func(t *testing.T) {
-		_, err := GenerateID("unknown", nil, "")
+		_, err := GenerateID("unknown", "", nil, at)
 		if err == nil {
 			t.Fatal("expected error for unsupported format")
 		}
@@ -88,7 +90,7 @@ func TestGenerateID(t *testing.T) {
 
 	t.Run("UUIDv7 generates valid ID", func(t *testing.T) {
 		for i := 0; i < 100; i++ {
-			id, err := GenerateID(FormatUUIDv7, nil, "")
+			id, err := GenerateID(FormatUUIDv7, "", nil, at)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -99,7 +101,7 @@ func TestGenerateID(t *testing.T) {
 	})
 
 	t.Run("UUIDv7 has version 7 and variant bits", func(t *testing.T) {
-		id, err := GenerateID(FormatUUIDv7, nil, "")
+		id, err := GenerateID(FormatUUIDv7, "", nil, at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -115,7 +117,7 @@ func TestGenerateID(t *testing.T) {
 
 	t.Run("ULID generates valid ID", func(t *testing.T) {
 		for i := 0; i < 100; i++ {
-			id, err := GenerateID(FormatULID, nil, "")
+			id, err := GenerateID(FormatULID, "", nil, at)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -126,7 +128,7 @@ func TestGenerateID(t *testing.T) {
 	})
 
 	t.Run("ULID is 26 chars Crockford base32", func(t *testing.T) {
-		id, err := GenerateID(FormatULID, nil, "")
+		id, err := GenerateID(FormatULID, "", nil, at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -141,7 +143,7 @@ func TestGenerateID(t *testing.T) {
 
 	t.Run("KSUID generates valid ID", func(t *testing.T) {
 		for i := 0; i < 100; i++ {
-			id, err := GenerateID(FormatKSUID, nil, "")
+			id, err := GenerateID(FormatKSUID, "", nil, at)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -152,7 +154,7 @@ func TestGenerateID(t *testing.T) {
 	})
 
 	t.Run("KSUID is 27 chars base62", func(t *testing.T) {
-		id, err := GenerateID(FormatKSUID, nil, "")
+		id, err := GenerateID(FormatKSUID, "", nil, at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +167,7 @@ func TestGenerateID(t *testing.T) {
 		for _, format := range []string{FormatUUIDv7, FormatULID, FormatKSUID} {
 			seen := make(map[string]bool)
 			for i := 0; i < 50; i++ {
-				id, err := GenerateID(format, nil, "")
+				id, err := GenerateID(format, "", nil, at)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -174,6 +176,61 @@ func TestGenerateID(t *testing.T) {
 				}
 				seen[id] = true
 			}
+		}
+	})
+}
+
+func TestGenerateID_EncodesGivenTime(t *testing.T) {
+	at := time.Date(2019, 3, 14, 15, 30, 45, 0, time.UTC)
+
+	t.Run("aYYYYMMDDb takes the date in the time's own location", func(t *testing.T) {
+		// 23:30 at +14:00 is still the 13th in UTC; the ID carries the 14th.
+		east := time.Date(2019, 3, 14, 23, 30, 0, 0, time.FixedZone("", 14*3600))
+		id, err := GenerateID(FormatAYMDb, "p", nil, east)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "p20190314a"; id != want {
+			t.Errorf("got %q, want %q", id, want)
+		}
+	})
+
+	for _, format := range []string{FormatULID, FormatUUIDv7, FormatKSUID} {
+		t.Run(format+" round-trips through ParseIDTime", func(t *testing.T) {
+			id, err := GenerateID(format, "", nil, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := ParseIDTime(id)
+			if !ok || !got.Equal(at) {
+				t.Errorf("ParseIDTime(%q) = %v, %v; want %v", id, got, ok, at)
+			}
+		})
+	}
+}
+
+func TestGenerateID_RejectsTimeTheFormatCannotEncode(t *testing.T) {
+	tests := []struct {
+		format  string
+		at      time.Time
+		wantMsg string
+	}{
+		{FormatKSUID, time.Date(2014, 5, 13, 16, 53, 19, 0, time.UTC), "2014-05-13T16:53:20Z"},
+		{FormatULID, time.Date(1969, 12, 31, 23, 59, 59, 0, time.UTC), "1970-01-01T00:00:00Z"},
+		{FormatUUIDv7, time.Date(1969, 12, 31, 23, 59, 59, 0, time.UTC), "1970-01-01T00:00:00Z"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.format, func(t *testing.T) {
+			_, err := GenerateID(tt.format, "", nil, tt.at)
+			if err == nil || !strings.Contains(err.Error(), tt.wantMsg) {
+				t.Fatalf("err = %v, want one naming %s", err, tt.wantMsg)
+			}
+		})
+	}
+
+	t.Run("KSUID accepts its epoch", func(t *testing.T) {
+		if _, err := GenerateID(FormatKSUID, "", nil, time.Unix(ksuidEpoch, 0)); err != nil {
+			t.Fatal(err)
 		}
 	})
 }

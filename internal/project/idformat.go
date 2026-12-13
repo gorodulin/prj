@@ -20,6 +20,9 @@ var idPatterns = map[string]*regexp.Regexp{
 	FormatKSUID:  regexp.MustCompile(`^[0-9A-Za-z]{27}$`),
 }
 
+// aYMDbDateLayout is the time layout of the date inside an aYYYYMMDDb ID.
+const aYMDbDateLayout = "20060102"
+
 // validPrefix matches a valid aYYYYMMDDb prefix: 1-5 lowercase letters
 // with an optional trailing separator (- or _).
 var validPrefix = regexp.MustCompile(`^[a-z]{1,5}[-_]?$`)

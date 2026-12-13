@@ -44,7 +44,7 @@ func parseAYMDbTime(id string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	dateStr := id[start : start+8]
-	t, err := time.Parse("20060102", dateStr)
+	t, err := time.Parse(aYMDbDateLayout, dateStr)
 	if err != nil {
 		return time.Time{}, false
 	}

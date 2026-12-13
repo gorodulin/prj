@@ -115,19 +115,19 @@ func TestParseIDTime(t *testing.T) {
 	}
 
 	// Generate real IDs for round-trip tests.
-	ulid, err := generateULID()
+	ulid, err := generateULID(time.Now())
 	if err != nil {
 		t.Fatalf("generate ULID: %v", err)
 	}
 	tests[5].id = ulid
 
-	uuid, err := generateUUIDv7()
+	uuid, err := generateUUIDv7(time.Now())
 	if err != nil {
 		t.Fatalf("generate UUIDv7: %v", err)
 	}
 	tests[6].id = uuid
 
-	ksuid, err := generateKSUID()
+	ksuid, err := generateKSUID(time.Now())
 	if err != nil {
 		t.Fatalf("generate KSUID: %v", err)
 	}

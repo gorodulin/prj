@@ -4,34 +4,37 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"fmt"
+	"math"
 	"time"
 )
 
-// GenerateID creates a new unique project ID based on the given format.
-// For aYYYYMMDDb, prefix is the leading letter sequence (e.g. "prj").
-// It checks against existing IDs to avoid collisions.
-func GenerateID(idFormat string, existing []string, prefix string) (string, error) {
+// GenerateID creates a new unique project ID of the given format that
+// encodes the creation time at. aYYYYMMDDb takes the calendar date of at in
+// at's own location; the other formats encode the instant.
+// For aYYYYMMDDb, prefix is the leading letter sequence (e.g. "prj"), and
+// existing IDs are checked to avoid collisions.
+func GenerateID(idFormat, prefix string, existing []string, at time.Time) (string, error) {
 	switch idFormat {
 	case FormatAYMDb:
-		return generateAYMDb(existing, prefix), nil
+		return generateAYMDb(prefix, existing, at), nil
 	case FormatUUIDv7:
-		return generateUUIDv7()
+		return generateUUIDv7(at)
 	case FormatULID:
-		return generateULID()
+		return generateULID(at)
 	case FormatKSUID:
-		return generateKSUID()
+		return generateKSUID(at)
 	default:
 		return "", fmt.Errorf("ID generation not implemented for format %q", idFormat)
 	}
 }
 
-func generateAYMDb(existing []string, prefix string) string {
+func generateAYMDb(prefix string, existing []string, at time.Time) string {
 	existingSet := make(map[string]bool, len(existing))
 	for _, id := range existing {
 		existingSet[id] = true
 	}
 
-	dateStr := time.Now().UTC().Format("20060102")
+	dateStr := at.Format(aYMDbDateLayout)
 
 	for i := 0; ; i++ {
 		candidate := prefix + dateStr + base26Suffix(i)
@@ -43,13 +46,16 @@ func generateAYMDb(existing []string, prefix string) string {
 
 // generateUUIDv7 creates a UUIDv7: 48-bit unix ms timestamp + 4-bit version (7)
 // + 12-bit random + 2-bit variant (10) + 62-bit random.
-func generateUUIDv7() (string, error) {
+func generateUUIDv7(at time.Time) (string, error) {
+	ms, err := unixMilli48(at, FormatUUIDv7)
+	if err != nil {
+		return "", err
+	}
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", fmt.Errorf("generate UUIDv7: %w", err)
 	}
 
-	ms := uint64(time.Now().UnixMilli())
 	b[0] = byte(ms >> 40)
 	b[1] = byte(ms >> 32)
 	b[2] = byte(ms >> 24)
@@ -71,14 +77,17 @@ func generateUUIDv7() (string, error) {
 
 // generateULID creates a ULID: 48-bit unix ms timestamp (Crockford base32)
 // + 80-bit random (Crockford base32). 26 chars total.
-func generateULID() (string, error) {
+func generateULID(at time.Time) (string, error) {
+	ms, err := unixMilli48(at, FormatULID)
+	if err != nil {
+		return "", err
+	}
 	var b [10]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", fmt.Errorf("generate ULID: %w", err)
 	}
 
 	const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-	ms := uint64(time.Now().UnixMilli())
 
 	var out [26]byte
 	// Timestamp: 10 chars of base32 for 48-bit value
@@ -120,12 +129,15 @@ func generateULID() (string, error) {
 
 // generateKSUID creates a KSUID: 4-byte timestamp (seconds since epoch 2014-05-13)
 // + 16-byte random, encoded as 27-char base62.
-func generateKSUID() (string, error) {
-	const ksuidEpoch = 1400000000 // 2014-05-13T16:53:20Z
+func generateKSUID(at time.Time) (string, error) {
+	secs := at.Unix() - ksuidEpoch
+	if secs < 0 || secs > math.MaxUint32 {
+		return "", fmt.Errorf("%s cannot encode %s: its earliest time is %s",
+			FormatKSUID, at.UTC().Format(time.RFC3339), time.Unix(ksuidEpoch, 0).UTC().Format(time.RFC3339))
+	}
 
 	var payload [20]byte
-	ts := uint32(time.Now().Unix() - ksuidEpoch)
-	binary.BigEndian.PutUint32(payload[0:4], ts)
+	binary.BigEndian.PutUint32(payload[0:4], uint32(secs))
 	if _, err := rand.Read(payload[4:]); err != nil {
 		return "", fmt.Errorf("generate KSUID: %w", err)
 	}
@@ -147,6 +159,17 @@ func generateKSUID() (string, error) {
 	}
 
 	return string(result[:]), nil
+}
+
+// unixMilli48 returns at as the 48-bit Unix millisecond timestamp that ULID
+// and UUIDv7 encode, or an error naming the format when at is out of range.
+func unixMilli48(at time.Time, idFormat string) (uint64, error) {
+	ms := at.UnixMilli()
+	if ms < 0 || ms >= 1<<48 {
+		return 0, fmt.Errorf("%s cannot encode %s: its earliest time is %s",
+			idFormat, at.UTC().Format(time.RFC3339), time.Unix(0, 0).UTC().Format(time.RFC3339))
+	}
+	return uint64(ms), nil
 }
 
 // base26Suffix converts a zero-based index to a base-26 letter sequence:
