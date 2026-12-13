@@ -1,7 +1,6 @@
 package config
 
 import (
-	"strings"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -92,65 +91,17 @@ func TestLoadNormalizesHideTags(t *testing.T) {
 	}
 }
 
-// TODO(0.15): remove together with the hide_tags fallback.
-func TestLoadLegacyHideTags(t *testing.T) {
-	tests := []struct {
-		name        string
-		json        string
-		want        []string
-		wantWarning bool
-	}{
-		{"legacy only", `{"hide_tags": ["Archived"]}`, []string{"archived"}, true},
-		{"new key wins", `{"hide_tags": ["old"], "list_hide_tags": ["new"]}`, []string{"new"}, true},
-		{"new key only", `{"list_hide_tags": ["new"]}`, []string{"new"}, false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "config.json")
-			os.WriteFile(path, []byte(tt.json), 0644)
-
-			cfg, err := Load(path)
-			if err != nil {
-				t.Fatalf("Load: %v", err)
-			}
-			if !reflect.DeepEqual(cfg.ListHideTags, tt.want) {
-				t.Errorf("ListHideTags = %#v, want %#v", cfg.ListHideTags, tt.want)
-			}
-			if !cfg.IsExplicit("list_hide_tags") {
-				t.Error("list_hide_tags should be reported as explicit")
-			}
-			if got := len(cfg.Warnings) > 0; got != tt.wantWarning {
-				t.Errorf("warnings = %v, wantWarning %v", cfg.Warnings, tt.wantWarning)
-			}
-			// The advice must name the value in effect, never the ignored one.
-			if tt.wantWarning {
-				wantCmd := `prj config set list_hide_tags "` + strings.Join(tt.want, ",") + `"`
-				if !strings.Contains(cfg.Warnings[0], wantCmd) {
-					t.Errorf("warning %q lacks %q", cfg.Warnings[0], wantCmd)
-				}
-			}
-		})
-	}
-}
-
-// Setting list_hide_tags drops the legacy hide_tags key from the file.
-func TestSetFieldRetiresLegacyHideTags(t *testing.T) {
+// hide_tags was the pre-0.14 name of list_hide_tags; support ended in 0.15.
+func TestLoadIgnoresRetiredHideTagsKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	os.WriteFile(path, []byte(`{"hide_tags": ["archived"]}`), 0644)
 
-	if err := SetField(path, "list_hide_tags", "archived,done"); err != nil {
-		t.Fatalf("SetField: %v", err)
-	}
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if want := []string{"archived", "done"}; !reflect.DeepEqual(cfg.ListHideTags, want) {
-		t.Errorf("ListHideTags = %#v, want %#v", cfg.ListHideTags, want)
-	}
-	if len(cfg.Warnings) != 0 {
-		t.Errorf("legacy key should be gone, got warnings %v", cfg.Warnings)
+	if len(cfg.ListHideTags) != 0 {
+		t.Errorf("ListHideTags = %#v, want none", cfg.ListHideTags)
 	}
 }
 

@@ -53,9 +53,6 @@ func runConfigSet(cmd *cobra.Command, args []string) error {
 
 	f, ok := config.FieldByKey(key)
 	if !ok {
-		if renamed, isLegacy := config.LegacyKeyReplacement(key); isLegacy {
-			return fmt.Errorf("config key %q was renamed to %q", key, renamed)
-		}
 		return fmt.Errorf("unknown config key %q (valid keys: %s)", key, config.ValidKeysHelp())
 	}
 
@@ -78,9 +75,6 @@ func runConfigGet(cmd *cobra.Command, args []string) error {
 
 	f, ok := config.FieldByKey(key)
 	if !ok {
-		if renamed, isLegacy := config.LegacyKeyReplacement(key); isLegacy {
-			return fmt.Errorf("config key %q was renamed to %q", key, renamed)
-		}
 		return fmt.Errorf("unknown config key %q (valid keys: %s)", key, config.ValidKeysHelp())
 	}
 
