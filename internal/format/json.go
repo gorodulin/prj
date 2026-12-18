@@ -14,13 +14,10 @@ func formatJSON(w io.Writer, projects []project.Project, opts Options) error {
 		items[i] = projectJSON(p)
 	}
 
-	data, err := json.MarshalIndent(items, "", "  ")
-	if err != nil {
+	if err := WriteJSON(w, items); err != nil {
 		return fmt.Errorf("marshal json: %w", err)
 	}
-
-	_, err = fmt.Fprintf(w, "%s\n", data)
-	return err
+	return nil
 }
 
 func formatJSONL(w io.Writer, projects []project.Project, opts Options) error {

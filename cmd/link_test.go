@@ -77,7 +77,18 @@ func linkJSON(t *testing.T, cfg config.Config, args []string, opts linkOptions) 
 	if err != nil {
 		t.Fatalf("writeLinkEnvelope: %v", err)
 	}
-	return strings.TrimSuffix(buf.String(), "\n")
+	return compactJSON(t, buf.Bytes())
+}
+
+// compactJSON strips the indentation of the envelope so tests can compare
+// its content against one-line literals.
+func compactJSON(t *testing.T, data []byte) string {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, data); err != nil {
+		t.Fatalf("compact: %v\n%s", err, data)
+	}
+	return buf.String()
 }
 
 // linkTreeEntries lists everything below links_folder that is not a
@@ -546,9 +557,9 @@ func TestLinkEnvelope_TopError(t *testing.T) {
 		t.Fatalf("writeLinkEnvelope: %v", err)
 	}
 	want := `{"error":{"code":"invalid_link_kind","reason":"unknown link kind"},"results":[],"errors":[],` +
-		`"summary":{"created":0,"removed":0,"replaced":0,"conflicts":0,"unchanged":0}}` + "\n"
-	if buf.String() != want {
-		t.Errorf("envelope = %s, want %s", buf.String(), want)
+		`"summary":{"created":0,"removed":0,"replaced":0,"conflicts":0,"unchanged":0}}`
+	if got := compactJSON(t, buf.Bytes()); got != want {
+		t.Errorf("envelope = %s, want %s", got, want)
 	}
 }
 

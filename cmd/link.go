@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -522,7 +521,7 @@ func relLinkPath(linksRoot, path string) string {
 	return filepath.ToSlash(rel)
 }
 
-// writeLinkEnvelope writes env to w as a single JSON document.
+// writeLinkEnvelope writes env to w as a single indented JSON document.
 func writeLinkEnvelope(w io.Writer, env linkEnvelope) error {
 	if env.Results == nil {
 		env.Results = []linkResult{}
@@ -530,7 +529,7 @@ func writeLinkEnvelope(w io.Writer, env linkEnvelope) error {
 	if env.Errors == nil {
 		env.Errors = []IDError{}
 	}
-	return json.NewEncoder(w).Encode(env)
+	return format.WriteJSON(w, env)
 }
 
 // linkError reports an invocation failure. In human mode it returns a Go

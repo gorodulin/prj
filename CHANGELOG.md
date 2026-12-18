@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A new `aYYYYMMDDb` ID takes the suffix after the highest one of its day:
   with `a` and `c` present, the next ID is `d`, not `b`. A free suffix may
   belong to a project created elsewhere that has not arrived yet.
+- `--json` output is indented with lists of plain values, such as tags, on
+  one line: `"tags": ["cli", "golang"]`. This covers `list`, `find`, `last`,
+  `info`, `edit` and `link`; the envelopes of `info`, `edit` and `link` were
+  printed on a single line before. `--jsonl` is unchanged.
 
 ### Removed
 - The `hide_tags` config key, deprecated in 0.14.0. Use `list_hide_tags`; a

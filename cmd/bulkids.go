@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"github.com/gorodulin/prj/internal/format"
 )
 
 // idListHelp closes the long help of every command that takes several IDs.
@@ -45,7 +47,7 @@ type Envelope[T any] struct {
 	Errors  []IDError `json:"errors"`
 }
 
-// writeJSONEnvelope writes env to stdout as a single JSON document.
+// writeJSONEnvelope writes env to stdout as a single indented JSON document.
 func writeJSONEnvelope[T any](env Envelope[T]) error {
 	if env.Results == nil {
 		env.Results = []T{}
@@ -53,7 +55,7 @@ func writeJSONEnvelope[T any](env Envelope[T]) error {
 	if env.Errors == nil {
 		env.Errors = []IDError{}
 	}
-	return json.NewEncoder(os.Stdout).Encode(env)
+	return format.WriteJSON(os.Stdout, env)
 }
 
 // writeJSONLines emits one JSON line per success result followed by one
