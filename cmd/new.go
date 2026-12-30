@@ -66,9 +66,11 @@ func runNew(cmd *cobra.Command, args []string) (err error) {
 		return err
 	}
 
-	at, err := creationTime(flagString(cmd, "date"), ids.all, time.Now())
-	if err != nil {
-		return err
+	at := time.Now()
+	if cmd.Flags().Changed("date") { // an empty value is an error, not today
+		if at, err = creationTime(flagString(cmd, "date"), ids.all, at); err != nil {
+			return err
+		}
 	}
 
 	newID, err := project.GenerateID(cfg.ProjectIDType, cfg.ProjectIDPrefix, ids.all, at)
@@ -130,13 +132,9 @@ func runNew(cmd *cobra.Command, args []string) (err error) {
 }
 
 // creationTime resolves the --date value to the time the new ID encodes:
-// now when the flag is not given, otherwise a time in the past, read in
-// now's location. A date without a time gets a time of its own, after the
-// existing projects of that day.
+// a time in the past, read in now's location. A date without a time gets a
+// time of its own, after the existing projects of that day.
 func creationTime(raw string, existing []string, now time.Time) (time.Time, error) {
-	if raw == "" {
-		return now, nil
-	}
 	t, hasTime, err := text.ParseDateTime(raw, now.Location())
 	if err != nil {
 		return time.Time{}, fmt.Errorf("--date: %w", err)

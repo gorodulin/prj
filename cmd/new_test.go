@@ -317,10 +317,10 @@ func TestNewDate_RefusesFutureDates(t *testing.T) {
 
 func TestNewDate_RefusesVagueDates(t *testing.T) {
 	cfgPath := newDateTestConfig(t, project.FormatULID)
-	for _, date := range []string{"2019", "2019-03", "yesterday", "14.03.2019"} {
+	for _, date := range []string{"", " ", "2019", "2019-03", "yesterday", "14.03.2019"} {
 		_, err := runNewCommand(t, []string{"new", "--config", cfgPath, "--date", date})
 		if err == nil || !strings.Contains(err.Error(), "YYYY-MM-DD") {
-			t.Errorf("--date %s: err = %v, want one listing the accepted forms", date, err)
+			t.Errorf("--date %q: err = %v, want one listing the accepted forms", date, err)
 		}
 	}
 	assertNoProjectFolders(t, cfgPath)
@@ -404,7 +404,6 @@ func TestCreationTime(t *testing.T) {
 		existing []string
 		want     time.Time
 	}{
-		{"no --date is now", "", nil, now},
 		{"a past day without projects is its noon", "2019-03-10", nil, at(10, 12, 0)},
 		{"a past day with projects is a second after the last", "2019-03-10", []string{ulidAt(at(10, 16, 0))}, at(10, 16, 0).Add(time.Second)},
 		{"a time is taken as given, in now's zone", "2019-03-10 07:15", []string{ulidAt(at(10, 16, 0))}, at(10, 7, 15)},
