@@ -82,6 +82,19 @@ func TestGenerateID(t *testing.T) {
 		}
 	})
 
+	t.Run("no ID after the last valid suffix", func(t *testing.T) {
+		id, err := GenerateID(FormatAYMDb, "prj", []string{"prj" + today + "zzy"}, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "prj" + today + "zzz"; id != want {
+			t.Errorf("got %q, want %q", id, want)
+		}
+		if id, err := GenerateID(FormatAYMDb, "prj", []string{id}, at); err == nil {
+			t.Errorf("got %q after zzz, want an error", id)
+		}
+	})
+
 	t.Run("other dates and prefixes do not count", func(t *testing.T) {
 		existing := []string{"prj20190313f", "prj20190315c", "x" + today + "k"}
 		id, err := GenerateID(FormatAYMDb, "prj", existing, at)

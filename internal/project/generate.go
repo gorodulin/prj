@@ -16,7 +16,7 @@ import (
 func GenerateID(idFormat, prefix string, existing []string, at time.Time) (string, error) {
 	switch idFormat {
 	case FormatAYMDb:
-		return generateAYMDb(prefix, existing, at), nil
+		return generateAYMDb(prefix, existing, at)
 	case FormatUUIDv7:
 		return generateUUIDv7(at)
 	case FormatULID:
@@ -28,10 +28,14 @@ func GenerateID(idFormat, prefix string, existing []string, at time.Time) (strin
 	}
 }
 
+// aYMDbMaxSuffixLen is the longest letter suffix idPatterns accepts.
+const aYMDbMaxSuffixLen = 3
+
 // generateAYMDb returns the ID after the latest existing one of the same
 // prefix and date. A free suffix below the latest is never reused: it may
-// belong to a project that has not reached this machine yet.
-func generateAYMDb(prefix string, existing []string, at time.Time) string {
+// belong to a project that has not reached this machine yet. Once the last
+// valid suffix (zzz) is taken, it returns an error.
+func generateAYMDb(prefix string, existing []string, at time.Time) (string, error) {
 	head := prefix + at.Format(aYMDbDateLayout)
 
 	latest := ""
@@ -45,9 +49,14 @@ func generateAYMDb(prefix string, existing []string, at time.Time) string {
 	}
 
 	for i := 0; ; i++ {
-		candidate := head + base26Suffix(i)
+		suffix := base26Suffix(i)
+		if len(suffix) > aYMDbMaxSuffixLen {
+			return "", fmt.Errorf("no %s ID left after %s: a suffix has at most %d letters",
+				FormatAYMDb, latest, aYMDbMaxSuffixLen)
+		}
+		candidate := head + suffix
 		if latest == "" || CompareIDs(candidate, latest) > 0 {
-			return candidate
+			return candidate, nil
 		}
 	}
 }
