@@ -107,36 +107,38 @@ Add `links_folder` to organize projects by topic. See below.
 
 ## Commands
 
-### `prj list [<query-term>...]`
+### `prj list`
 
-List local projects with titles and tags, optionally filtered by query terms.
+List every known project with its title and tags: projects with a folder on
+this machine and projects known only from metadata.
 
 ```bash
-prj list                    # ID, title, tags (local projects only)
-prj list zfs                # filter by substring across ID, title, tags
-prj list moto bike scooter  # multiple terms: match any (OR logic)
-prj list --local            # only projects with a local folder (the default)
-prj list --missing          # only metadata-only projects (not present locally)
-prj list --all              # everything: local, metadata-only, and hidden
+prj list                    # every project, except hidden ones
+prj list --local            # only projects with a folder on this machine
+prj list --missing          # only metadata-only projects (no folder here)
 prj list --no-hide          # include projects hidden by list_hide_tags
-prj list -f json            # JSON array
-prj list -f jsonl           # one JSON object per line
-prj list --json             # shorthand for -f json
-prj list --jsonl            # shorthand for -f jsonl
-prj list --tags wip,cli     # filter by tags (AND logic)
+prj list --all              # everything, hidden included
+prj list --tags wip,cli     # only projects that have all of these tags
+prj list --exclude-tags done  # drop projects that have any of these tags
 prj list --last 5           # the five newest (after hiding and filtering)
 prj list --tags wip --last 3  # the three newest wip projects
-prj list -q zfs             # same as a positional term (compatibility alias)
-prj list -- -foo            # search a term that starts with a dash
+prj list --json             # a JSON object (see Output formats)
+prj list --jsonl            # one JSON object per line
 ```
 
-Query terms are case-insensitive substrings matched against ID, title, and
-tags; a project is shown if any term matches. Terms combine with `--tags`
-using AND logic. To search metadata-only projects too, use `prj find`.
+`prj list` takes no search words: to search, use [`prj find`](#prj-find-word---tags-tags),
+which is `prj list` plus a query. `prj list`, `prj find` and `prj last`
+share every flag shown here.
+
+`--tags` and `--exclude-tags` compare whole tags (`--tags experiment` does
+not match a project tagged `experiments`).
 
 `--last <N>` keeps only the N most recent projects that are left after
 hiding and filtering, still printed oldest first. Recency is the creation
 order encoded in project IDs.
+
+Projects without a local folder are marked `-` in the default output and
+have an empty `path`. Add `--local` when you need a folder to open.
 
 #### Hidden projects
 
@@ -147,16 +149,31 @@ project ID (`info`, `path`, `edit`, `link`, …) are not affected.
 ```bash
 prj config set list_hide_tags archived,done
 prj list                    # archived and done projects are hidden
-prj list --no-hide          # show them (still local only)
+prj list --no-hide          # show them
 prj list --tags archived    # explicit --tags lifts hiding for the tags it names
 prj list --all              # everything, hidden included
 ```
 
 `--tags` lifts hiding only for the tags it names: `--tags cli` still hides
-a project tagged `archived,cli`. Query terms never lift hiding. When
-projects were hidden and stderr is a terminal, a hint such as
-`2 project(s) hidden by list_hide_tags; use --no-hide to show them` is printed
-to stderr after the output, so stdout stays clean for JSON and templates.
+a project tagged `archived,cli`. Search words never lift hiding.
+
+`--local`, `--missing`, and `--all` are mutually exclusive; `--local` and
+`--missing` combine with `--no-hide`.
+
+#### What a command left out
+
+On a terminal, a line on stderr tells you when the command left projects
+out, so stdout stays clean for pipes and templates:
+
+```
+2 project(s) hidden by list_hide_tags; use --no-hide to show them
+1 more not on this machine; remove --local to show them
+14 more match only some of the words; write OR between words to show them
+```
+
+When nothing is found, the reason and these lines go to stderr whatever the
+output is, and nothing is printed to stdout. With `--json` the same counts
+are in the output itself (see below).
 
 #### Output formats
 
@@ -165,8 +182,8 @@ or a Go [text/template](https://pkg.go.dev/text/template) string:
 
 ```bash
 prj list                    # default template: ID, title, tags
-prj list -f json            # JSON array with all fields
-prj list -f jsonl           # one JSON object per line
+prj list -f json            # a JSON object holding all fields (same as --json)
+prj list -f jsonl           # one JSON object per line (same as --jsonl)
 prj list -f '{{.ID}}'      # custom Go template
 ```
 
@@ -176,17 +193,61 @@ Default output (one project per line, colorized on TTY):
 01J5B3H2K8... + 26-04-01 ZFS conversion automation, zfs
 ```
 
-JSON output includes all fields (`id`, `title`, `path`, `tags`):
+`--json` prints one object, the same from `prj list`, `prj find` and
+`prj last`:
+
 ```json
-[
-  {
-    "id": "prj20260402a",
-    "title": "prj (Golang)",
-    "path": "/Users/.../prj20260402a",
-    "tags": ["cli", "golang"]
-  }
-]
+{
+  "error": null,
+  "matched": 14,
+  "results": [
+    {
+      "id": "prj20260402a",
+      "title": "prj (Golang)",
+      "path": "/Users/.../prj20260402a",
+      "tags": ["cli", "golang"],
+      "local": true,
+      "has_readme": true,
+      "date": "2026-04-02"
+    }
+  ],
+  "more": [
+    { "change": "add --no-hide", "extra": 2 }
+  ]
+}
 ```
+
+| Key | Meaning |
+|---|---|
+| `results` | The projects, oldest first. Each is the same record `prj info --json` prints: `id`, `title`, `path` (empty without a local folder), `tags`, `local`, `has_readme`, `date`, and `datetime_utc` when the ID encodes a time of day. `date` is absent if the ID encodes none |
+| `matched` | How many projects matched before `--last` cut the list. `results` holds the newest N of them |
+| `more` | What one change to the command would add. `extra` counts the further projects that single change would match, counted before `--last`; only changes that add something are listed |
+| `error` | `null`, or `{"code": "...", "reason": "..."}` when the command failed. The exit status is then 1 and `results` is empty |
+
+The `change` strings are a fixed set, safe to match in scripts:
+
+| `change` | Means |
+|---|---|
+| `add --no-hide` | Matching projects are hidden by `list_hide_tags` |
+| `remove --local` | Matching projects have no folder on this machine |
+| `remove --missing` | Matching projects have a folder on this machine |
+| `join terms with OR` | Projects match some of the search words but not all (see `prj find`) |
+
+An empty `more` does not prove that nothing else exists: each entry is one
+change on its own, so a project that is both hidden and not on this machine
+appears in none, and removing `--tags` or `--exclude-tags` is never
+suggested.
+
+Error codes: `invalid_query` (the search words cannot be read, or `prj list`
+was given words), `invalid_argument` (a bad `--last` or `N`),
+`config_load_failed`, and `scan_failed` (a folder cannot be read). Mistyped
+flags are reported by the flag parser as plain text on stderr, as is a
+config file that cannot be loaded when only its `list_format` asks for JSON.
+Put flags before `--`: everything after it is a search word.
+
+`--jsonl` prints the same records, one per line, and nothing else: no
+`matched`, no `more`. Use `--json` when a script needs to know whether
+`--last` cut the list.
 
 #### Custom templates
 
@@ -200,7 +261,9 @@ prj list -f '{{.ID | green}}\t{{.Title}}'      # with color (TTY only)
 prj list -f '{{if .Title}}{{.Title}}{{end}}'   # titles only, skip blanks
 ```
 
-Available fields: `.ID`, `.Title`, `.Path`, `.Tags` ([]string).
+Available fields: `.ID`, `.Title`, `.Path`, `.Tags` ([]string), `.Local` and
+`.HasReadme` (booleans), `.Date` (`YYYY-MM-DD`) and `.DateTimeUTC` (RFC 3339,
+empty when the ID encodes a date only).
 
 Template functions:
 | Function | Example | Description |
@@ -241,13 +304,6 @@ Set `list_format` in config to change the default (overridden by `--format`):
 Title is resolved from metadata if configured, otherwise from the first
 `#` heading in the project's `README.md`, otherwise the project ID alone.
 
-By default, only projects with a local folder are shown (`--local`).
-`--missing` shows only metadata-only projects (not present locally).
-`--all` shows every project: local, metadata-only (useful for multi-machine
-sync), and hidden; it implies `--no-hide`. `--local`, `--missing`, and
-`--all` are mutually exclusive; `--local` and `--missing` combine with
-`--no-hide`.
-
 #### Scripting examples
 
 ```bash
@@ -255,66 +311,89 @@ sync), and hidden; it implies `--no-hide`. `--local`, `--missing`, and
 prj list -f '{{.ID}}'
 
 # Loop over id + path pairs
-prj list -f jsonl | jq -r '[.id, .path] | @tsv' | while IFS=$'\t' read -r id path; do
+prj list --local -f jsonl | jq -r '[.id, .path] | @tsv' | while IFS=$'\t' read -r id path; do
   echo "backing up $id from $path"
 done
 
-# Find projects with a specific tag
-prj list -f json | jq -r '.[] | select(.tags | index("golang")) | .id'
+# Projects with a specific tag
+prj list --tags golang -f '{{.ID}}'
 
-# Feed IDs into another command
-prj list -f '{{.ID}}' | xargs -I{} prj path {}
+# Read the JSON object
+prj list --json | jq -r '.results[] | select(.has_readme | not) | .id'
+
+# Feed IDs into another command (--local: only projects with a folder here)
+prj list --local -f '{{.ID}}' | xargs -I{} prj path {}
 ```
 
-### `prj find [<query-term>...] [--tags <tags>]`
+### `prj find <word>... [--tags <tags>]`
 
-Search all known projects — local and metadata-only — by query terms.
+Search every known project by words. It is `prj list` plus a query: same
+projects, same flags, same output.
 
 ```bash
-prj find zfs                # search everything by substring
-prj find moto bike scooter  # multiple terms: match any (OR logic)
-prj find zfs --tags wip     # tags AND with the query
-prj find --tags wip         # tags only, across all projects
-prj find zfs -f jsonl       # same output formats as list
-prj find zfs --last 1        # the newest match
-prj find zfs --local        # only projects with a local folder
-prj find zfs --missing      # only metadata-only projects
-prj find zfs --no-hide      # include projects hidden by list_hide_tags
-prj find zfs --all          # same as --no-hide here (find already searches local and metadata-only)
+prj find moto                       # one word
+prj find python gps                 # both words: more words narrow the search
+prj find "gps tracker"              # the exact phrase
+prj find moto OR bike OR scooter    # any of the words
+prj find python gps OR php glonass  # python and gps, or php and glonass
+prj find zfs --tags wip             # the word, among projects tagged wip
+prj find zfs --exclude-tags done    # the word, without projects tagged done
+prj find --tags wip                 # tags only
+prj find zfs --last 1               # the newest match
+prj find zfs --local                # only projects with a folder on this machine
+prj find zfs --json                 # same output formats as list
+prj find -- -foo                    # a word that starts with a dash
 ```
 
-Same matching as `prj list` (case-insensitive substrings across ID, title,
-tags; OR across terms), but always includes metadata-only projects, so a
-search never misses a project just because its folder isn't on this
-machine. Non-local hits are marked in the default output format. At least
-one query term or `--tags` is required.
+- A word matches if it appears anywhere in a project's ID, title or tags,
+  whatever the letter case. `experiment` finds the tags `experiment` and
+  `experiments` alike.
+- A quoted phrase is matched as one piece, inside the title or inside one
+  tag.
+- Words next to each other must all match. You may write `and` between
+  them; it changes nothing.
+- `OR` separates whole searches, and the results are merged:
+  `a b OR c d` means "a and b", or "c and d". There are no parentheses; to
+  ask for "a or b" together with "c or d", write out the four combinations.
+- `and` and `or` work in any letter case. One of them can be searched as a
+  word only as part of a longer quoted phrase: `prj find "trick or treat"`.
+  On its own it is always the operator, quoted or not.
 
-Projects tagged with a `list_hide_tags` tag are hidden, as in `prj list` (see
-[Hidden projects](#hidden-projects)): `--no-hide` or `--all` shows them, and
-`--tags` lifts hiding for the tags it names. `--local` and `--missing`
-narrow the search by presence.
+At least one word or `--tags` is required.
+
+When several words find nothing, the words may simply be too narrow
+together. `prj find` says so:
+
+```
+$ prj find moto bike scooter
+No projects match.
+14 more match only some of the words; write OR between words to show them
+```
 
 ### `prj last [<N>]`
 
-List the N most recent projects (default 1), oldest first. It is an alias
-of `prj list --last N`; to combine recency with query terms or `--tags`, use
-`prj list --last` or `prj find --last`.
+List the N most recent projects (default 1), oldest first. It is a shorthand
+for `prj list --last N` and takes the same flags apart from `--last` itself;
+for the newest projects
+matching some words, use `prj find <word>... --last N`.
 
 ```bash
-prj last                    # the newest local project
+prj last                    # the newest project
 prj last 5                  # the five newest
-prj last 5 --missing        # the five newest metadata-only projects
+prj last 5 --local          # the five newest with a folder on this machine
+prj last 5 --tags wip       # the five newest wip projects
 prj last 5 --no-hide        # include projects hidden by list_hide_tags
-prj last 5 -a               # everything: local, metadata-only, and hidden
 prj last 5 --json           # same output formats as list
 ```
 
 Recency is the creation order encoded in project IDs, so `prj last 5` shows
 the same projects as `prj list | tail -n 5`, but keeps `--json` output valid.
 Hidden projects (see [Hidden projects](#hidden-projects)) are skipped, so
-`prj last` returns the N most recent visible projects. The scope flags
-`--local` (default), `--missing`, `--all`/`-a`, and `--no-hide` work as in
-`prj list`.
+`prj last` returns the N most recent visible projects.
+
+The newest project may have been created on another machine and have no
+folder here yet. Use `--local` when a script needs a path:
+`cd "$(prj last --local -f '{{.Path}}')"`.
 
 ### `prj new`
 
@@ -741,7 +820,7 @@ It is separate from the projects folder — configure it via
 With metadata configured, you can:
 - See titles and tags in `prj list` output
 - Edit titles and tags with `prj edit`
-- List projects that aren't present on this machine (`prj list --all` or `--missing`)
+- List projects that aren't present on this machine (`prj list --missing`)
 
 ### Syncing across machines
 

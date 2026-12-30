@@ -24,6 +24,13 @@ const (
 	errFlagsConflict    = "flags_conflict"
 )
 
+// Error codes of the project-list commands (`list`, `find`, `last`).
+const (
+	errInvalidQuery    = "invalid_query"    // the search words cannot be read
+	errInvalidArgument = "invalid_argument" // a flag or argument value is out of range
+	errScanFailed      = "scan_failed"      // the project or metadata folder cannot be read
+)
+
 // TopError is a top-level invocation error in a JSON envelope.
 type TopError struct {
 	Code   string `json:"code"`

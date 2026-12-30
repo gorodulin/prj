@@ -1,66 +1,58 @@
 package cmd
 
 import (
-	"fmt"
-
 	"github.com/spf13/cobra"
-	"github.com/gorodulin/prj/internal/text"
 )
 
 var findCmd = &cobra.Command{
-	Use:   "find [<query-term>...] [--tags <tags>]",
-	Short: "Search all projects (local and metadata-only), except hidden ones",
-	Long: `Search all known projects — local and metadata-only — by query terms.
+	Use:   "find <word>... [--tags <tags>]",
+	Short: "Search all projects by words, except hidden ones",
+	Long: `Search every known project by words: "prj list" plus a query.
 
-Query terms are matched as case-insensitive substrings against project ID,
-title, and tags; a project is shown if any term matches (OR logic). Use "--"
-before terms that start with a dash (e.g. prj find -- -foo).
+A word matches if it appears anywhere in a project's ID, title or tags,
+whatever the letter case. Quote several words to match them as one phrase.
 
-At least one query term or --tags is required; with --tags alone, every
-project carrying all the given tags is shown.
+  prj find moto                    one word
+  prj find python gps              both words (more words narrow)
+  prj find "gps tracker"           the exact phrase
+  prj find moto OR bike            either word
+  prj find python gps OR php glonass
+                                   python and gps, or php and glonass
 
-Use --local or --missing to search only projects with or without a local
-folder. Projects tagged with any tag in the list_hide_tags config are hidden;
---no-hide or --all shows them, and --tags lifts hiding for the tags it
-names. Query terms do not lift hiding.
+OR separates whole searches, and "and" may be written between words but
+changes nothing; both work in any letter case. The word "or" or "and" itself
+can only be searched as part of a longer quoted phrase ("trick or treat").
+There are no parentheses.
+Use "--" before a word that starts with a dash (prj find -- -foo).
 
-Use --last <N> to keep only the N most recent matches (e.g. prj find zfs
---last 1). Recency is the creation order encoded in project IDs, and the
-output stays oldest first.`,
-	Args: requireQueryOrTags,
+At least one word or --tags is required.
+
+` + listFlagsHelp,
+	Args: cobra.ArbitraryArgs,
 	RunE: runFind,
 }
 
 func init() {
 	rootCmd.AddCommand(findCmd)
 	addScopeFlags(findCmd)
-	findCmd.Flags().String("tags", "", "filter by tags (comma-separated, AND logic)")
+	addFilterFlags(findCmd)
 	addLastFlag(findCmd)
 	addOutputFormatFlags(findCmd)
 }
 
-// requireQueryOrTags rejects a bare "prj find", which would list everything.
-func requireQueryOrTags(cmd *cobra.Command, args []string) error {
-	tagsRaw, _ := cmd.Flags().GetString("tags")
-	if len(args) == 0 && len(text.ParseTags(tagsRaw)) == 0 {
-		return fmt.Errorf("requires at least one query term or --tags")
-	}
-	return nil
-}
-
 func runFind(cmd *cobra.Command, args []string) error {
-	last, err := resolveLastFlag(cmd)
+	fail := listFailer(cmd)
+
+	req, err := filterRequest(cmd)
 	if err != nil {
-		return err
+		return fail(errInvalidArgument, err.Error())
 	}
-
-	tagsRaw, _ := cmd.Flags().GetString("tags")
-
-	return runProjectList(cmd, listRequest{
-		defaultPresence: presenceAll,
-		terms:           args,
-		tags:            text.ParseTags(tagsRaw),
-		last:            last,
-		noMatchMessage:  "No projects match the given query.",
-	})
+	req.query, err = parseQuery(args)
+	if err != nil {
+		return fail(errInvalidQuery, err.Error())
+	}
+	if req.query.isEmpty() && len(req.tags) == 0 {
+		return fail(errInvalidQuery, "requires at least one search word or --tags")
+	}
+	return runProjectList(cmd, req)
 }

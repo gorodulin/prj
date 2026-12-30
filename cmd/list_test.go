@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"os"
@@ -14,40 +15,9 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/gorodulin/prj/internal/config"
+	"github.com/gorodulin/prj/internal/format"
 	"github.com/gorodulin/prj/internal/project"
 )
-
-func TestMatchesAnyQueryTerm(t *testing.T) {
-	p := project.Project{
-		ID:    "p20260402a",
-		Title: "My Cool Project",
-		Tags:  []string{"cli", "raspberry-pi", "golang"},
-	}
-
-	tests := []struct {
-		name  string
-		terms []string
-		want  bool
-	}{
-		{"empty terms match all", nil, true},
-		{"matches ID", []string{"p2026"}, true},
-		{"matches title", []string{"cool"}, true},
-		{"matches tag exactly", []string{"cli"}, true},
-		{"matches tag substring", []string{"raspberry"}, true},
-		{"no match", []string{"python"}, false},
-		{"any term matches (OR)", []string{"python", "cool"}, true},
-		{"all terms miss", []string{"python", "rust"}, false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := matchesAnyQueryTerm(p, tt.terms)
-			if got != tt.want {
-				t.Errorf("matchesAnyQueryTerm(%v) = %v, want %v", tt.terms, got, tt.want)
-			}
-		})
-	}
-}
 
 func TestMatchesTags(t *testing.T) {
 	p := project.Project{
@@ -241,114 +211,36 @@ func TestList_ColorInvalid(t *testing.T) {
 	}
 }
 
-func TestFilterProjects(t *testing.T) {
-	projects := []project.Project{
-		{ID: "p20260401a", Title: "Alpha CLI", Tags: []string{"cli", "golang"}},
-		{ID: "p20260402a", Title: "Beta Server", Tags: []string{"server", "golang"}},
-		{ID: "p20260403a", Title: "Gamma CLI", Tags: []string{"cli", "python"}},
-	}
-
+// TestList_TakesNoWords checks that "prj list" refuses search words and
+// names the command that takes them.
+func TestList_TakesNoWords(t *testing.T) {
+	cfgPath := newListTestConfig(t)
 	tests := []struct {
-		name    string
-		terms   []string
-		tags    []string
-		wantIDs []string
+		name string
+		args []string
+		want string
 	}{
-		{"no filters", nil, nil, []string{"p20260401a", "p20260402a", "p20260403a"}},
-		{"single term", []string{"cli"}, nil, []string{"p20260401a", "p20260403a"}},
-		{"term case-insensitive", []string{"ALPHA"}, nil, []string{"p20260401a"}},
-		{"multiple terms OR", []string{"alpha", "beta"}, nil, []string{"p20260401a", "p20260402a"}},
-		{"tag only", nil, []string{"golang"}, []string{"p20260401a", "p20260402a"}},
-		{"term and tag", []string{"alpha"}, []string{"golang"}, []string{"p20260401a"}},
-		{"no match", []string{"nonexistent"}, nil, nil},
+		{"one word", []string{"zfs"}, `use "prj find zfs"`},
+		{"several words", []string{"moto", "bike"}, `use "prj find moto bike"`},
+		{"-q", []string{"-q", "zfs"}, `use "prj find zfs"`},
+		{"dash word after --", []string{"--", "-foo"}, `use "prj find -foo"`},
+		{"empty -q", []string{"-q", ""}, `use "prj find <word>"`},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := filterProjects(projects, tt.terms, tt.tags)
-			gotIDs := make([]string, len(got))
-			for i, p := range got {
-				gotIDs[i] = p.ID
-			}
-			if len(gotIDs) != len(tt.wantIDs) {
-				t.Fatalf("got %v, want %v", gotIDs, tt.wantIDs)
-			}
-			for i := range gotIDs {
-				if gotIDs[i] != tt.wantIDs[i] {
-					t.Errorf("got[%d] = %s, want %s", i, gotIDs[i], tt.wantIDs[i])
-				}
+			args := append([]string{"list", "--config", cfgPath}, tt.args...)
+			_, err := runListCommand(t, args)
+			if err == nil || !strings.Contains(err.Error(), "prj list takes no search words") || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("got error %v, want one pointing to %s", err, tt.want)
 			}
 		})
 	}
 }
 
-func TestList_PositionalTermFilters(t *testing.T) {
-	cfgPath := newListTestConfig(t)
-
-	out, err := runListCommand(t, []string{"list", "--config", cfgPath, "--no-color", "0101"})
-	if err != nil {
-		t.Fatalf("list with positional term: %v", err)
-	}
-	if !strings.Contains(out, "p20260101a") {
-		t.Errorf("output missing p20260101a: %q", out)
-	}
-	if strings.Contains(out, "p20260102b") {
-		t.Errorf("output should not contain p20260102b: %q", out)
-	}
-}
-
-func TestList_PositionalTermsOR(t *testing.T) {
-	cfgPath := newListTestConfig(t)
-
-	out, err := runListCommand(t, []string{"list", "--config", cfgPath, "--no-color", "0101", "0102"})
-	if err != nil {
-		t.Fatalf("list with two terms: %v", err)
-	}
-	if !strings.Contains(out, "p20260101a") || !strings.Contains(out, "p20260102b") {
-		t.Errorf("OR terms should match both projects, got: %q", out)
-	}
-}
-
-func TestList_QueryFlagMergedWithPositional(t *testing.T) {
-	cfgPath := newListTestConfig(t)
-
-	out, err := runListCommand(t, []string{"list", "--config", cfgPath, "--no-color", "0102", "-q", "0101"})
-	if err != nil {
-		t.Fatalf("list with -q and positional term: %v", err)
-	}
-	if !strings.Contains(out, "p20260101a") || !strings.Contains(out, "p20260102b") {
-		t.Errorf("-q should OR-merge with positional terms, got: %q", out)
-	}
-}
-
-func TestList_NoMatchMessage(t *testing.T) {
-	cfgPath := newListTestConfig(t)
-
-	out, err := runListCommand(t, []string{"list", "--config", cfgPath, "--no-color", "zzz-no-such"})
-	if err != nil {
-		t.Fatalf("list with unmatched term: %v", err)
-	}
-	if !strings.Contains(out, "No projects match the given filter.") {
-		t.Errorf("expected no-match message, got: %q", out)
-	}
-}
-
-func TestList_DashTermAfterDoubleDash(t *testing.T) {
-	cfgPath := newListTestConfig(t)
-
-	out, err := runListCommand(t, []string{"list", "--config", cfgPath, "--no-color", "--", "-foo"})
-	if err != nil {
-		t.Fatalf("list with -- -foo: %v", err)
-	}
-	if !strings.Contains(out, "No projects match the given filter.") {
-		t.Errorf("-foo after -- should be a query term (no match expected), got: %q", out)
-	}
-}
-
-// TestList_CyrillicTermMatchesTag exercises the full CLI path with metadata:
-// a non-ASCII term must match a tag case-insensitively (bilingual tags are
-// the motivating use case for term queries).
-func TestList_CyrillicTermMatchesTag(t *testing.T) {
+// TestFind_CyrillicWordMatchesTag exercises the full CLI path with metadata:
+// a non-ASCII word must match a tag case-insensitively (bilingual tags are
+// a motivating use case for word search).
+func TestFind_CyrillicWordMatchesTag(t *testing.T) {
 	cfg, tmp := newEditTestCfg(t)
 	mustMkProjectDir(t, cfg, "p20260101a")
 	mustMkProjectDir(t, cfg, "p20260102b")
@@ -358,12 +250,12 @@ func TestList_CyrillicTermMatchesTag(t *testing.T) {
 		t.Fatalf("save config: %v", err)
 	}
 
-	out, err := runListCommand(t, []string{"list", "--config", cfgPath, "--no-color", "МОТОЦИКЛ"})
+	out, err := runFindCommand(t, []string{"find", "--config", cfgPath, "--no-color", "МОТОЦИКЛ"})
 	if err != nil {
-		t.Fatalf("list with cyrillic term: %v", err)
+		t.Fatalf("find with cyrillic word: %v", err)
 	}
 	if !strings.Contains(out, "p20260101a") {
-		t.Errorf("uppercase cyrillic term should match lowercase tag, got: %q", out)
+		t.Errorf("uppercase cyrillic word should match lowercase tag, got: %q", out)
 	}
 	if strings.Contains(out, "p20260102b") {
 		t.Errorf("untagged project should not match, got: %q", out)
@@ -404,15 +296,16 @@ func TestList_HideTags(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{"hidden by default", nil, []string{"p20260101a"}},
-		{"--local equals default", []string{"--local"}, []string{"p20260101a"}},
-		{"--no-hide shows hidden local", []string{"--no-hide"}, []string{"p20260101a", "p20260102a", "p20260103a"}},
+		{"hidden by default", nil, []string{"p20260101a", "p20260105a"}},
+		{"--local narrows to local", []string{"--local"}, []string{"p20260101a"}},
+		{"--no-hide shows hidden", []string{"--no-hide"}, []string{"p20260101a", "p20260102a", "p20260103a", "p20260104a", "p20260105a"}},
+		{"--local --no-hide", []string{"--local", "--no-hide"}, []string{"p20260101a", "p20260102a", "p20260103a"}},
 		{"--all shows everything", []string{"--all"}, []string{"p20260101a", "p20260102a", "p20260103a", "p20260104a", "p20260105a"}},
 		{"--missing still hides", []string{"--missing"}, []string{"p20260105a"}},
 		{"--missing --no-hide", []string{"--missing", "--no-hide"}, []string{"p20260104a", "p20260105a"}},
-		{"--tags archived lifts hiding", []string{"--tags", "archived"}, []string{"p20260102a"}},
+		{"--tags archived lifts hiding", []string{"--tags", "archived"}, []string{"p20260102a", "p20260104a"}},
 		{"--tags cli does not un-hide archived", []string{"--tags", "cli"}, []string{"p20260101a"}},
-		{"query term does not lift hiding", []string{"0102"}, nil},
+		{"--exclude-tags", []string{"--exclude-tags", "moto"}, []string{"p20260101a"}},
 	}
 
 	for _, tt := range tests {
@@ -422,14 +315,7 @@ func TestList_HideTags(t *testing.T) {
 			if err != nil {
 				t.Fatalf("list %v: %v", tt.args, err)
 			}
-			got := strings.Fields(stdout)
-			if tt.want == nil {
-				if !strings.Contains(stdout, "No projects match the given filter.") {
-					t.Errorf("expected no-match message, got %q", stdout)
-				}
-				return
-			}
-			if !reflect.DeepEqual(got, tt.want) {
+			if got := strings.Fields(stdout); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got %v, want %v", got, tt.want)
 			}
 		})
@@ -447,24 +333,160 @@ func TestList_ScopeFlagsMutuallyExclusive(t *testing.T) {
 	}
 }
 
-// TestList_HideTagsJSONStdoutClean checks that hiding never leaks into
-// stdout: the JSON parses and contains only visible projects, and the hint
-// (TTY-only) stays off a piped stderr.
-func TestList_HideTagsJSONStdoutClean(t *testing.T) {
-	cfgPath := newHideTagsTestConfig(t)
-	stdout, stderr, err := runCommandCapture(t, listCmd, []string{"list", "--config", cfgPath, "--json"})
+// runListJSON runs a project-list command with --json and decodes the
+// envelope. Nothing may be written to stderr: under --json every signal is
+// in the object.
+func runListJSON(t *testing.T, cmd *cobra.Command, args ...string) listEnvelope {
+	t.Helper()
+	stdout, stderr, err := runCommandCapture(t, cmd, append(args, "--json"))
 	if err != nil {
-		t.Fatalf("list --json: %v", err)
+		t.Fatalf("%v --json: %v", args, err)
 	}
-	var items []map[string]any
-	if err := json.Unmarshal([]byte(stdout), &items); err != nil {
-		t.Fatalf("stdout is not clean JSON: %v\n%s", err, stdout)
+	var env listEnvelope
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatalf("stdout is not the JSON envelope: %v\n%s", err, stdout)
 	}
-	if len(items) != 1 || items[0]["id"] != "p20260101a" {
-		t.Errorf("got %v, want only p20260101a", items)
+	if env.Results == nil || env.More == nil {
+		t.Errorf("results and more must be arrays, never null:\n%s", stdout)
 	}
 	if stderr != "" {
-		t.Errorf("stderr should be empty on a pipe, got %q", stderr)
+		t.Errorf("stderr should be empty under --json, got %q", stderr)
+	}
+	return env
+}
+
+func recordIDs(records []format.Record) []string {
+	ids := make([]string, 0, len(records))
+	for _, r := range records {
+		ids = append(ids, r.ID)
+	}
+	return ids
+}
+
+// TestList_JSONEnvelope checks "matched" and "more" against the hide-tags
+// fixture (see newHideTagsTestConfig).
+func TestList_JSONEnvelope(t *testing.T) {
+	cfgPath := newHideTagsTestConfig(t)
+	none := []moreEntry{}
+
+	tests := []struct {
+		name        string
+		cmd         *cobra.Command
+		args        []string
+		wantIDs     []string
+		wantMatched int
+		wantMore    []moreEntry
+	}{
+		{"list reports hidden", listCmd, []string{"list"},
+			[]string{"p20260101a", "p20260105a"}, 2, []moreEntry{{changeNoHide, 3}}},
+		{"--all leaves nothing out", listCmd, []string{"list", "--all"},
+			[]string{"p20260101a", "p20260102a", "p20260103a", "p20260104a", "p20260105a"}, 5, none},
+		{"--local reports hidden and elsewhere", listCmd, []string{"list", "--local"},
+			[]string{"p20260101a"}, 1, []moreEntry{{changeNoHide, 2}, {changeRemoveLocal, 1}}},
+		{"--missing", listCmd, []string{"list", "--missing"},
+			[]string{"p20260105a"}, 1, []moreEntry{{changeNoHide, 1}, {changeRemoveMissing, 1}}},
+		{"--last cuts results, not counts", listCmd, []string{"list", "--last", "1"},
+			[]string{"p20260105a"}, 2, []moreEntry{{changeNoHide, 3}}},
+		{"last N", lastCmd, []string{"last", "1", "--local"},
+			[]string{"p20260101a"}, 1, []moreEntry{{changeNoHide, 2}, {changeRemoveLocal, 1}}},
+		{"--tags lifts hiding for its tag", listCmd, []string{"list", "--tags", "archived"},
+			[]string{"p20260102a", "p20260104a"}, 2, none},
+		{"hidden counts only matches", findCmd, []string{"find", "cli"},
+			[]string{"p20260101a"}, 1, []moreEntry{{changeNoHide, 1}}},
+		{"find a word that only hidden projects have", findCmd, []string{"find", "done"},
+			[]string{}, 0, []moreEntry{{changeNoHide, 1}}},
+		{"words narrow, OR would widen", findCmd, []string{"find", "cli", "moto"},
+			[]string{}, 0, []moreEntry{{changeJoinOR, 2}}},
+		{"one word has nothing to join", findCmd, []string{"find", "zzz-no-such"},
+			[]string{}, 0, none},
+		{"OR already written", findCmd, []string{"find", "cli", "OR", "moto"},
+			[]string{"p20260101a", "p20260105a"}, 2, []moreEntry{{changeNoHide, 1}}},
+		{"--exclude-tags is never relaxed", findCmd, []string{"find", "p2026", "--exclude-tags", "moto,archived,done"},
+			[]string{"p20260101a"}, 1, none},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := runListJSON(t, tt.cmd, append(tt.args, "--config", cfgPath)...)
+			if env.Error != nil {
+				t.Errorf("error = %+v, want null", env.Error)
+			}
+			if got := recordIDs(env.Results); !reflect.DeepEqual(got, tt.wantIDs) {
+				t.Errorf("results = %v, want %v", got, tt.wantIDs)
+			}
+			if env.Matched != tt.wantMatched {
+				t.Errorf("matched = %d, want %d", env.Matched, tt.wantMatched)
+			}
+			if !reflect.DeepEqual(env.More, tt.wantMore) {
+				t.Errorf("more = %+v, want %+v", env.More, tt.wantMore)
+			}
+		})
+	}
+}
+
+// TestList_JSONRecord checks that list prints the same record as info.
+func TestList_JSONRecord(t *testing.T) {
+	cfg, tmp := newEditTestCfg(t)
+	mustMkProjectDir(t, cfg, "p20260101a")
+	mustSeedSnapshot(t, cfg, "p20260101a", []string{"cli"})
+	if err := os.WriteFile(filepath.Join(cfg.ProjectsFolder, "p20260101a", "README.md"), []byte("# Hi\n"), 0o644); err != nil {
+		t.Fatalf("write README: %v", err)
+	}
+	cfgPath := filepath.Join(tmp, "config.json")
+	if err := config.Save(cfg, cfgPath); err != nil {
+		t.Fatalf("save config: %v", err)
+	}
+
+	env := runListJSON(t, listCmd, "list", "--config", cfgPath)
+	if len(env.Results) != 1 {
+		t.Fatalf("got %d results, want 1", len(env.Results))
+	}
+	got := env.Results[0]
+	want, idErr := infoProject("p20260101a", cfg)
+	if idErr != nil {
+		t.Fatalf("info: %v", idErr)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("list record differs from info record:\n  list: %+v\n  info: %+v", got, want)
+	}
+	if !got.HasReadme || got.Date != "2026-01-01" || !got.Local {
+		t.Errorf("record is missing fields: %+v", got)
+	}
+}
+
+// TestList_EmptyGoesToStderr checks that an empty result leaves stdout
+// empty and explains itself on stderr, hints included, even on a pipe.
+func TestList_EmptyGoesToStderr(t *testing.T) {
+	cfgPath := newHideTagsTestConfig(t)
+	tests := []struct {
+		name string
+		cmd  *cobra.Command
+		args []string
+		want []string
+	}{
+		{"find, hidden match", findCmd, []string{"find", "done"},
+			[]string{"No projects match.", "1 project(s) hidden by list_hide_tags; use --no-hide to show them"}},
+		{"find, words too narrow", findCmd, []string{"find", "cli", "moto"},
+			[]string{"No projects match.", "2 more match only some of the words; write OR between words to show them"}},
+		{"list, tag nobody has", listCmd, []string{"list", "--tags", "nope"},
+			[]string{"No projects match."}},
+		{"list --last, tag nobody has", listCmd, []string{"list", "--last", "2", "--tags", "nope"},
+			[]string{"No projects match."}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append(tt.args, "--config", cfgPath, "--no-color", "-f", "{{.ID}}")
+			stdout, stderr, err := runCommandCapture(t, tt.cmd, args)
+			if err != nil {
+				t.Fatalf("run: %v", err)
+			}
+			if stdout != "" {
+				t.Errorf("stdout must stay empty, got %q", stdout)
+			}
+			if got := strings.Split(strings.TrimSpace(stderr), "\n"); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("stderr = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -478,12 +500,19 @@ func TestList_AllHiddenMessage(t *testing.T) {
 		t.Fatalf("save config: %v", err)
 	}
 
-	out, err := runListCommand(t, []string{"list", "--config", cfgPath, "--no-color"})
-	if err != nil {
-		t.Fatalf("list: %v", err)
-	}
-	if want := "No visible projects. 1 hidden by list_hide_tags; use --no-hide."; !strings.Contains(out, want) {
-		t.Errorf("got %q, want %q", out, want)
+	for _, extra := range [][]string{nil, {"--last", "1"}} {
+		args := append([]string{"list", "--config", cfgPath, "--no-color"}, extra...)
+		stdout, stderr, err := runCommandCapture(t, listCmd, args)
+		if err != nil {
+			t.Fatalf("list %v: %v", extra, err)
+		}
+		if stdout != "" {
+			t.Errorf("list %v: stdout must stay empty, got %q", extra, stdout)
+		}
+		want := "No projects found.\n1 project(s) hidden by list_hide_tags; use --no-hide to show them\n"
+		if stderr != want {
+			t.Errorf("list %v: stderr = %q, want %q", extra, stderr, want)
+		}
 	}
 }
 
@@ -493,25 +522,18 @@ func TestList_Last(t *testing.T) {
 	tests := []struct {
 		name string
 		args []string
-		want []string // nil expects wantMsg instead
-		msg  string
+		want []string
 	}{
-		{"skips hidden newest", []string{"--last", "1"}, []string{"p20260101a"}, ""},
-		{"N exceeds visible count", []string{"--last", "9"}, []string{"p20260101a"}, ""},
-		{"--no-hide", []string{"--last", "2", "--no-hide"}, []string{"p20260102a", "p20260103a"}, ""},
-		{"--all, oldest first", []string{"--last", "3", "--all"}, []string{"p20260103a", "p20260104a", "p20260105a"}, ""},
-		{"term narrows before trimming", []string{"--last", "1", "--no-hide", "cli"}, []string{"p20260102a"}, ""},
-		{"-q term", []string{"--last", "1", "--no-hide", "-q", "0101"}, []string{"p20260101a"}, ""},
-		{"terms OR", []string{"--last", "2", "--all", "0101", "moto"}, []string{"p20260101a", "p20260105a"}, ""},
-		{"term does not lift hiding", []string{"--last", "1", "cli"}, []string{"p20260101a"}, ""},
-		{"--tags filters", []string{"--last", "1", "--all", "--tags", "cli"}, []string{"p20260102a"}, ""},
-		{"--tags lifts hiding for its tag", []string{"--last", "1", "--tags", "archived"}, []string{"p20260102a"}, ""},
-		{"--tags does not lift other hide tags", []string{"--last", "5", "--tags", "cli"}, []string{"p20260101a"}, ""},
-		{"--tags and term", []string{"--last", "5", "--all", "--tags", "archived", "0104"}, []string{"p20260104a"}, ""},
-		{"N larger than match count", []string{"--last", "9", "--all", "--tags", "archived"}, []string{"p20260102a", "p20260104a"}, ""},
-		{"no match with term", []string{"--last", "2", "zzz-no-such"}, nil, "No projects match the given filter."},
-		{"hidden-only match with term", []string{"--last", "2", "0102"}, nil, "No projects match the given filter."},
-		{"no match with --tags", []string{"--last", "2", "--tags", "nope"}, nil, "No projects match the given filter."},
+		{"newest visible", []string{"--last", "1"}, []string{"p20260105a"}},
+		{"--local skips hidden newest", []string{"--last", "1", "--local"}, []string{"p20260101a"}},
+		{"N exceeds visible count", []string{"--last", "9"}, []string{"p20260101a", "p20260105a"}},
+		{"--local --no-hide", []string{"--last", "2", "--local", "--no-hide"}, []string{"p20260102a", "p20260103a"}},
+		{"--all, oldest first", []string{"--last", "3", "--all"}, []string{"p20260103a", "p20260104a", "p20260105a"}},
+		{"--tags filters", []string{"--last", "1", "--all", "--tags", "cli"}, []string{"p20260102a"}},
+		{"--tags lifts hiding for its tag", []string{"--last", "1", "--tags", "archived"}, []string{"p20260104a"}},
+		{"--tags does not lift other hide tags", []string{"--last", "5", "--tags", "cli"}, []string{"p20260101a"}},
+		{"N larger than match count", []string{"--last", "9", "--all", "--tags", "archived"}, []string{"p20260102a", "p20260104a"}},
+		{"--exclude-tags", []string{"--last", "1", "--all", "--exclude-tags", "moto,archived"}, []string{"p20260103a"}},
 	}
 
 	for _, tt := range tests {
@@ -520,12 +542,6 @@ func TestList_Last(t *testing.T) {
 			stdout, err := runListCommand(t, args)
 			if err != nil {
 				t.Fatalf("list %v: %v", tt.args, err)
-			}
-			if tt.want == nil {
-				if !strings.Contains(stdout, tt.msg) {
-					t.Errorf("got %q, want message %q", stdout, tt.msg)
-				}
-				return
 			}
 			if got := strings.Fields(stdout); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got %v, want %v", got, tt.want)
@@ -546,9 +562,10 @@ func TestList_LastEqualsTail(t *testing.T) {
 		{"default", nil},
 		{"--no-hide", []string{"--no-hide"}},
 		{"--all", []string{"--all"}},
-		{"--all with term", []string{"--all", "a"}},
+		{"--local", []string{"--local"}},
 		{"--all --tags archived", []string{"--all", "--tags", "archived"}},
 		{"--tags archived", []string{"--tags", "archived"}},
+		{"--all --exclude-tags cli", []string{"--all", "--exclude-tags", "cli"}},
 	}
 
 	for _, tt := range tests {
@@ -573,33 +590,6 @@ func TestList_LastEqualsTail(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestList_LastAllHiddenMessage(t *testing.T) {
-	cfgPath := newHideTagsTestConfig(t)
-	out, err := runListCommand(t, []string{"list", "--config", cfgPath, "--no-color", "--missing", "--last", "1"})
-	if err != nil {
-		t.Fatalf("list: %v", err)
-	}
-	if !strings.Contains(out, "p20260105a") {
-		t.Fatalf("fixture check: got %q, want p20260105a", out)
-	}
-
-	cfg, tmp := newEditTestCfg(t)
-	cfg.ListHideTags = []string{"archived"}
-	mustMkProjectDir(t, cfg, "p20260101a")
-	mustSeedSnapshot(t, cfg, "p20260101a", []string{"archived"})
-	cfgPath = filepath.Join(tmp, "config.json")
-	if err := config.Save(cfg, cfgPath); err != nil {
-		t.Fatalf("save config: %v", err)
-	}
-	out, err = runListCommand(t, []string{"list", "--config", cfgPath, "--no-color", "--last", "1"})
-	if err != nil {
-		t.Fatalf("list: %v", err)
-	}
-	if want := "No visible projects. 1 hidden by list_hide_tags; use --no-hide."; !strings.Contains(out, want) {
-		t.Errorf("got %q, want %q", out, want)
 	}
 }
 
@@ -634,82 +624,146 @@ func TestList_TagFlagRemoved(t *testing.T) {
 	}
 }
 
-func TestSelectProjects(t *testing.T) {
-	tagsByID := map[string][]string{
-		"a": {"cli"},
-		"b": {"archived", "cli"},
-		"c": nil,
-		"d": {"done"},
-		"e": {"cli"},
-		"f": {"archived"},
+// With --jsonl an empty result prints nothing at all to stdout.
+func TestList_EmptyJSONL(t *testing.T) {
+	cfgPath := newListTestConfig(t)
+	tests := []struct {
+		cmd  *cobra.Command
+		args []string
+	}{
+		{listCmd, []string{"list", "--tags", "nope", "--jsonl"}},
+		{findCmd, []string{"find", "zzznomatch", "--jsonl"}},
 	}
-	ids := []string{"a", "b", "c", "d", "e", "f"}
-	hideTags := []string{"archived", "done"}
+	for _, tt := range tests {
+		stdout, _, err := runCommandCapture(t, tt.cmd, append(tt.args, "--config", cfgPath, "--no-color"))
+		if err != nil {
+			t.Fatalf("%v: %v", tt.args, err)
+		}
+		if stdout != "" {
+			t.Errorf("%v: stdout = %q, want nothing", tt.args, stdout)
+		}
+	}
+}
+
+func TestWriteListError(t *testing.T) {
+	var buf bytes.Buffer
+	if err := writeListError(&buf, errInvalidQuery, "OR needs words on both sides"); err != nil {
+		t.Fatalf("writeListError: %v", err)
+	}
+	var env listEnvelope
+	if err := json.Unmarshal(buf.Bytes(), &env); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, buf.String())
+	}
+	if env.Error == nil || env.Error.Code != "invalid_query" || env.Error.Reason != "OR needs words on both sides" {
+		t.Errorf("error = %+v, want invalid_query with the reason", env.Error)
+	}
+	if !strings.Contains(buf.String(), `"results": []`) || !strings.Contains(buf.String(), `"more": []`) {
+		t.Errorf("results and more must be empty arrays:\n%s", buf.String())
+	}
+}
+
+func TestSelectProjects(t *testing.T) {
+	all := []project.Project{
+		{ID: "p1", Local: true, Tags: []string{"cli", "go"}},
+		{ID: "p2", Local: true, Tags: []string{"cli", "archived"}},
+		{ID: "p3", Local: false, Tags: []string{"moto"}},
+		{ID: "p4", Local: false, Tags: []string{"moto", "archived"}},
+		{ID: "p5", Local: true, Tags: []string{"go"}},
+	}
+	hide := []string{"archived"}
+	q := func(words ...string) query {
+		parsed, err := parseQuery(words)
+		if err != nil {
+			t.Fatalf("parseQuery(%v): %v", words, err)
+		}
+		return parsed
+	}
 
 	tests := []struct {
-		name         string
-		hideTags     []string
-		req          listRequest
-		want         []string
-		wantHidden   int
-		wantResolved int
+		name        string
+		scope       listScope
+		hide        []string
+		req         listRequest
+		wantIDs     []string
+		wantMatched int
+		wantMore    []moreEntry
 	}{
-		{"no last resolves everything", hideTags, listRequest{}, []string{"a", "c", "e"}, 3, 6},
-		{"no last with tags", hideTags, listRequest{tags: []string{"cli"}}, []string{"a", "e"}, 3, 6},
-		{"last stops early", hideTags, listRequest{last: 1}, []string{"e"}, 1, 2},
-		{"last without hiding or filter", nil, listRequest{last: 2}, []string{"e", "f"}, 0, 2},
-		{"last with term", hideTags, listRequest{last: 2, terms: []string{"CLI"}}, []string{"a", "e"}, 3, 6},
-		{"last with term stops early", nil, listRequest{last: 2, terms: []string{"cli"}}, []string{"b", "e"}, 0, 5},
-		{"last with tags lifts hiding", hideTags, listRequest{last: 2, tags: []string{"archived"}}, []string{"b", "f"}, 1, 5},
-		{"last counts only walked hidden", hideTags, listRequest{last: 1, tags: []string{"cli"}}, []string{"e"}, 1, 2},
-		{"last larger than matches", hideTags, listRequest{last: 9, tags: []string{"cli"}}, []string{"a", "e"}, 3, 6},
-		{"last with no match", hideTags, listRequest{last: 1, terms: []string{"zzz"}}, []string{}, 3, 6},
+		{"everything visible", listScope{presence: presenceAll}, hide, listRequest{},
+			[]string{"p1", "p3", "p5"}, 3, []moreEntry{{changeNoHide, 2}}},
+		{"last cuts after counting", listScope{presence: presenceAll}, hide, listRequest{last: 1},
+			[]string{"p5"}, 3, []moreEntry{{changeNoHide, 2}}},
+		{"a project both hidden and elsewhere is in no entry", listScope{presence: presenceLocal}, hide, listRequest{query: q("moto")},
+			[]string{}, 0, []moreEntry{{changeRemoveLocal, 1}}},
+		{"no hide tags, nothing hidden", listScope{presence: presenceAll}, nil, listRequest{},
+			[]string{"p1", "p2", "p3", "p4", "p5"}, 5, []moreEntry{}},
+		{"join with OR keeps the tag filter", listScope{presence: presenceAll}, nil, listRequest{query: q("cli", "moto"), tags: []string{"archived"}},
+			[]string{}, 0, []moreEntry{{changeJoinOR, 2}}},
+		{"join with OR per alternative", listScope{presence: presenceAll}, nil, listRequest{query: q("cli", "go", "or", "moto", "zzz")},
+			[]string{"p1"}, 1, []moreEntry{{changeJoinOR, 4}}},
+		{"exclude drops before everything", listScope{presence: presenceAll}, hide, listRequest{excludeTags: []string{"archived", "go"}},
+			[]string{"p3"}, 1, []moreEntry{}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resolved := 0
-			resolve := func(id string) project.Project {
-				resolved++
-				return project.Project{ID: id, Tags: tagsByID[id]}
+			sel := selectProjects(all, tt.scope, tt.hide, tt.req)
+			if got := projectIDs(sel.results); !reflect.DeepEqual(got, tt.wantIDs) {
+				t.Errorf("results = %v, want %v", got, tt.wantIDs)
 			}
-			got, hiddenCount := selectProjects(ids, resolve, tt.hideTags, tt.req)
-			if gotIDs := projectIDs(got); !reflect.DeepEqual(gotIDs, tt.want) {
-				t.Errorf("got %v, want %v", gotIDs, tt.want)
+			if sel.matched != tt.wantMatched {
+				t.Errorf("matched = %d, want %d", sel.matched, tt.wantMatched)
 			}
-			if hiddenCount != tt.wantHidden {
-				t.Errorf("hiddenCount = %d, want %d", hiddenCount, tt.wantHidden)
-			}
-			if resolved != tt.wantResolved {
-				t.Errorf("resolved %d projects, want %d", resolved, tt.wantResolved)
+			if !reflect.DeepEqual(sel.more, tt.wantMore) {
+				t.Errorf("more = %+v, want %+v", sel.more, tt.wantMore)
 			}
 		})
 	}
 }
 
-// With --json or --jsonl an empty result stays parseable: no prose on stdout.
-func TestList_EmptyResultMachineReadable(t *testing.T) {
+func TestList_EmptyTagFlagsRejected(t *testing.T) {
 	cfgPath := newListTestConfig(t)
 	tests := []struct {
-		name string
+		cmd  *cobra.Command
 		args []string
 		want string
 	}{
-		{"list json", []string{"list", "zzznomatch", "--json"}, "[]"},
-		{"list jsonl", []string{"list", "zzznomatch", "--jsonl"}, ""},
-		{"find json", []string{"find", "zzznomatch", "--json"}, "[]"},
-		{"list --last json", []string{"list", "zzznomatch", "--last", "2", "--json"}, "[]"},
+		{listCmd, []string{"list", "--tags", ""}, "--tags needs at least one tag"},
+		{listCmd, []string{"list", "--tags", " , "}, "--tags needs at least one tag"},
+		{listCmd, []string{"list", "--exclude-tags", ""}, "--exclude-tags needs at least one tag"},
+		{lastCmd, []string{"last", "--tags", ""}, "--tags needs at least one tag"},
+		{findCmd, []string{"find", "x", "--exclude-tags", ","}, "--exclude-tags needs at least one tag"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			args := append(append([]string{}, tt.args...), "--config", cfgPath, "--no-color")
-			out, err := runListCommand(t, args)
-			if err != nil {
-				t.Fatalf("run: %v", err)
-			}
-			if got := strings.TrimSpace(out); got != tt.want {
-				t.Errorf("stdout = %q, want %q", got, tt.want)
-			}
-		})
+		_, _, err := runCommandCapture(t, tt.cmd, append(tt.args, "--config", cfgPath))
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%v: got error %v, want %q", tt.args, err, tt.want)
+		}
+	}
+}
+
+// A bad format is an error whether or not any project matches.
+func TestList_BadFormatRejectedWhenEmpty(t *testing.T) {
+	cfgPath := newListTestConfig(t)
+	for _, f := range []string{"bogus", "{{.Nope"} {
+		_, _, err := runCommandCapture(t, listCmd, []string{"list", "--config", cfgPath, "--tags", "nope", "-f", f})
+		if err == nil {
+			t.Errorf("-f %q with no matches: expected an error, got nil", f)
+		}
+	}
+}
+
+func TestLast_HasNoLastFlag(t *testing.T) {
+	cfgPath := newListTestConfig(t)
+	out, _, err := runCommandCapture(t, lastCmd, []string{"last", "--config", cfgPath, "--help"})
+	if err != nil {
+		t.Fatalf("last --help: %v", err)
+	}
+	// The help names "prj list --last <N>", but must not offer the flag or
+	// the paragraph that explains it.
+	if strings.Contains(out, "--last int") || strings.Contains(out, "Use --last") {
+		t.Errorf("prj last has no --last flag, but its help offers one:\n%s", out)
+	}
+	if _, _, err := runCommandCapture(t, lastCmd, []string{"last", "--config", cfgPath, "--last", "2"}); err == nil {
+		t.Error("prj last --last 2: expected an unknown-flag error, got nil")
 	}
 }

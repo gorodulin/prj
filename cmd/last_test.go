@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/gorodulin/prj/internal/config"
-	"github.com/gorodulin/prj/internal/project"
 )
 
 // newLastTestConfig builds a fixture with three local projects, one of
@@ -42,29 +41,46 @@ func runLastIDs(t *testing.T, args ...string) []string {
 
 func TestLast_DefaultsToOne(t *testing.T) {
 	got := runLastIDs(t)
-	if want := []string{"p20260102aa"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("got %v, want %v", got, want)
+	if want := []string{"p20260103a"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v (the newest project, though it has no local folder)", got, want)
 	}
 }
 
 func TestLast_N(t *testing.T) {
-	got := runLastIDs(t, "2")
-	if want := []string{"p20260102z", "p20260102aa"}; !reflect.DeepEqual(got, want) {
+	got := runLastIDs(t, "3")
+	if want := []string{"p20260102z", "p20260102aa", "p20260103a"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v (oldest first, z before aa)", got, want)
 	}
 }
 
 func TestLast_NExceedsCount(t *testing.T) {
 	got := runLastIDs(t, "10")
-	if want := []string{"p20260101a", "p20260102z", "p20260102aa"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"p20260101a", "p20260102z", "p20260102aa", "p20260103a"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
-func TestLast_AllIncludesMetadataOnly(t *testing.T) {
-	got := runLastIDs(t, "2", "--all")
-	if want := []string{"p20260102aa", "p20260103a"}; !reflect.DeepEqual(got, want) {
+func TestLast_LocalExcludesMetadataOnly(t *testing.T) {
+	got := runLastIDs(t, "2", "--local")
+	if want := []string{"p20260102z", "p20260102aa"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestLast_Tags(t *testing.T) {
+	if got, want := runLastIDs(t, "5", "--tags", "moto"), []string{"p20260103a"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("--tags: got %v, want %v", got, want)
+	}
+	if got, want := runLastIDs(t, "1", "--exclude-tags", "moto"), []string{"p20260102aa"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("--exclude-tags: got %v, want %v", got, want)
+	}
+}
+
+func TestLast_TooManyArguments(t *testing.T) {
+	cfgPath := newLastTestConfig(t)
+	_, _, err := runCommandCapture(t, lastCmd, []string{"last", "--config", cfgPath, "2", "3"})
+	if err == nil || !strings.Contains(err.Error(), "accepts at most 1 argument") {
+		t.Errorf("got error %v, want too-many-arguments error", err)
 	}
 }
 
@@ -84,12 +100,15 @@ func TestLast_JSONAlias(t *testing.T) {
 	if err != nil {
 		t.Fatalf("last --json: %v", err)
 	}
-	var items []map[string]any
-	if err := json.Unmarshal([]byte(stdout), &items); err != nil {
+	var env listEnvelope
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
 		t.Fatalf("invalid JSON: %v\n%s", err, stdout)
 	}
-	if len(items) != 2 {
-		t.Errorf("got %d items, want 2", len(items))
+	if len(env.Results) != 2 {
+		t.Errorf("got %d results, want 2", len(env.Results))
+	}
+	if env.Matched != 4 {
+		t.Errorf("matched = %d, want 4 (every project, before the cut)", env.Matched)
 	}
 }
 
@@ -121,10 +140,11 @@ func TestLast_HideTags(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{"skips hidden newest", nil, []string{"p20260101a"}},
-		{"--no-hide returns hidden newest", []string{"--no-hide"}, []string{"p20260103a"}},
-		{"N exceeds visible count", []string{"5"}, []string{"p20260101a"}},
-		{"--no-hide N", []string{"2", "--no-hide"}, []string{"p20260102a", "p20260103a"}},
+		{"newest visible", nil, []string{"p20260105a"}},
+		{"--local skips hidden newest", []string{"--local"}, []string{"p20260101a"}},
+		{"--local --no-hide returns hidden newest", []string{"--local", "--no-hide"}, []string{"p20260103a"}},
+		{"N exceeds visible count", []string{"5"}, []string{"p20260101a", "p20260105a"}},
+		{"--no-hide N", []string{"2", "--no-hide"}, []string{"p20260104a", "p20260105a"}},
 		{"--all includes hidden and metadata-only", []string{"2", "--all"}, []string{"p20260104a", "p20260105a"}},
 		{"--missing still hides", []string{"2", "--missing"}, []string{"p20260105a"}},
 	}
@@ -138,64 +158,6 @@ func TestLast_HideTags(t *testing.T) {
 			}
 			if got := strings.Fields(stdout); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestLastNMatching(t *testing.T) {
-	tagsByID := map[string][]string{
-		"a": {"cli"},
-		"b": {"archived"},
-		"c": nil,
-		"d": {"done"},
-		"e": {"archived", "cli"},
-	}
-	ids := []string{"a", "b", "c", "d", "e"}
-	hideTags := []string{"archived", "done"}
-	hasCLI := func(p project.Project) bool { return matchesTags(p, []string{"cli"}) }
-
-	tests := []struct {
-		name         string
-		n            int
-		hideTags     []string
-		matches      func(p project.Project) bool // nil keeps every visible project
-		want         []string
-		wantHidden   int
-		wantResolved int
-	}{
-		{"one skips hidden newest", 1, hideTags, nil, []string{"c"}, 2, 3},
-		{"two", 2, hideTags, nil, []string{"a", "c"}, 3, 5},
-		{"N exceeds visible", 10, hideTags, nil, []string{"a", "c"}, 3, 5},
-		{"no hide tags", 2, nil, nil, []string{"d", "e"}, 0, 2},
-		{"predicate skips non-matching", 1, hideTags, hasCLI, []string{"a"}, 3, 5},
-		{"predicate stops at first match", 1, nil, hasCLI, []string{"e"}, 0, 1},
-		{"predicate without hiding", 2, nil, hasCLI, []string{"a", "e"}, 0, 5},
-		{"nothing matches", 1, hideTags, func(project.Project) bool { return false }, []string{}, 3, 5},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			resolved := 0
-			resolve := func(id string) project.Project {
-				resolved++
-				return project.Project{ID: id, Tags: tagsByID[id]}
-			}
-			check := func(p project.Project) (bool, bool) {
-				if isHiddenByTags(p, tt.hideTags, nil) {
-					return false, true
-				}
-				return tt.matches == nil || tt.matches(p), false
-			}
-			got, hiddenCount := lastNMatching(ids, tt.n, resolve, check)
-			if gotIDs := projectIDs(got); !reflect.DeepEqual(gotIDs, tt.want) {
-				t.Errorf("got %v, want %v", gotIDs, tt.want)
-			}
-			if hiddenCount != tt.wantHidden {
-				t.Errorf("hiddenCount = %d, want %d", hiddenCount, tt.wantHidden)
-			}
-			if resolved != tt.wantResolved {
-				t.Errorf("resolved %d projects, want %d (walk must stop once N are collected)", resolved, tt.wantResolved)
 			}
 		})
 	}

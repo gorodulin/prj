@@ -8,20 +8,14 @@ import (
 	"time"
 
 	"github.com/gorodulin/prj/internal/config"
+	"github.com/gorodulin/prj/internal/format"
 	"github.com/gorodulin/prj/internal/project"
 	"github.com/spf13/cobra"
 )
 
-type infoResult struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Path        string   `json:"path"`
-	Tags        []string `json:"tags"`
-	Local       bool     `json:"local"`
-	HasReadme   bool     `json:"has_readme"`
-	Date        string   `json:"date,omitempty"`
-	DateTimeUTC string   `json:"datetime_utc,omitempty"`
-}
+// infoResult is the per-project record of "prj info": the same record that
+// list, find and last print.
+type infoResult = format.Record
 
 var infoCmd = &cobra.Command{
 	Use:   "info [<project-id>...]",
@@ -187,36 +181,7 @@ func infoProject(id string, cfg config.Config) (infoResult, *IDError) {
 		}
 	}
 
-	p := resolveProject(id, cfg, local)
-	idTime, hasTime := project.ParseIDTime(id)
-	isDateOnly := cfg.ProjectIDType == project.FormatAYMDb
-
-	hasReadme := false
-	if local {
-		if rfi, rerr := os.Stat(filepath.Join(projPath, "README.md")); rerr == nil && !rfi.IsDir() {
-			hasReadme = true
-		}
-	}
-
-	tags := p.Tags
-	if tags == nil {
-		tags = []string{}
-	}
-	res := infoResult{
-		ID:        p.ID,
-		Title:     p.Title,
-		Path:      p.Path,
-		Tags:      tags,
-		Local:     local,
-		HasReadme: hasReadme,
-	}
-	if hasTime {
-		res.Date = idTime.Format("2006-01-02")
-		if !isDateOnly {
-			res.DateTimeUTC = idTime.UTC().Format(time.RFC3339)
-		}
-	}
-	return res, nil
+	return format.NewRecord(resolveProject(id, cfg, local)), nil
 }
 
 func printInfoHuman(r infoResult) {

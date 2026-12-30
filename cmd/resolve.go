@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gorodulin/prj/internal/config"
 	"github.com/gorodulin/prj/internal/metadata"
@@ -70,13 +71,24 @@ func expandProjectID(id string, cfg config.Config) (string, error) {
 	return resolveCurrentProjectID(cfg)
 }
 
-// resolveProject fills Title and Tags from metadata, falling back to
-// README for title. Path is set if hasLocalFolder is true.
+// resolveProject builds the full record of one project: Title and Tags from
+// metadata, falling back to README for title, and the creation date encoded
+// in the ID. Path and HasReadme are set if hasLocalFolder is true.
 func resolveProject(id string, cfg config.Config, hasLocalFolder bool) project.Project {
 	p := project.Project{ID: id, Local: hasLocalFolder}
 
 	if hasLocalFolder {
 		p.Path = filepath.Join(cfg.ProjectsFolder, id)
+		if fi, err := os.Stat(filepath.Join(p.Path, "README.md")); err == nil && !fi.IsDir() {
+			p.HasReadme = true
+		}
+	}
+
+	if idTime, ok := project.ParseIDTime(id); ok {
+		p.Date = idTime.Format("2006-01-02")
+		if cfg.ProjectIDType != project.FormatAYMDb {
+			p.DateTimeUTC = idTime.UTC().Format(time.RFC3339)
+		}
 	}
 
 	if cfg.MetadataFolder != "" {
@@ -91,7 +103,7 @@ func resolveProject(id string, cfg config.Config, hasLocalFolder bool) project.P
 		}
 	}
 
-	if p.Title == "" && p.Path != "" {
+	if p.Title == "" && p.HasReadme {
 		p.Title = project.ReadmeTitle(p.Path)
 	}
 

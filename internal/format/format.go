@@ -35,18 +35,43 @@ func Format(w io.Writer, projects []project.Project, format string, opts Options
 	}
 }
 
-// projectJSON returns a JSON-serializable representation of a project.
-// Tags is always a slice (never nil) to serialize as [].
-func projectJSON(p project.Project) interface{} {
+// Record is the JSON form of a project, the same from every command that
+// prints projects (list, find, last, info).
+type Record struct {
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	Path        string   `json:"path"`
+	Tags        []string `json:"tags"`
+	Local       bool     `json:"local"`
+	HasReadme   bool     `json:"has_readme"`
+	Date        string   `json:"date,omitempty"`
+	DateTimeUTC string   `json:"datetime_utc,omitempty"`
+}
+
+// NewRecord returns the JSON form of p. Tags is always a slice (never nil)
+// so that it serializes as [].
+func NewRecord(p project.Project) Record {
 	tags := p.Tags
 	if tags == nil {
 		tags = []string{}
 	}
-	return struct {
-		ID    string   `json:"id"`
-		Local bool     `json:"local"`
-		Title string   `json:"title"`
-		Path  string   `json:"path"`
-		Tags  []string `json:"tags"`
-	}{p.ID, p.Local, p.Title, p.Path, tags}
+	return Record{
+		ID:          p.ID,
+		Title:       p.Title,
+		Path:        p.Path,
+		Tags:        tags,
+		Local:       p.Local,
+		HasReadme:   p.HasReadme,
+		Date:        p.Date,
+		DateTimeUTC: p.DateTimeUTC,
+	}
+}
+
+// Records returns the JSON form of each project, never nil.
+func Records(projects []project.Project) []Record {
+	records := make([]Record, len(projects))
+	for i, p := range projects {
+		records[i] = NewRecord(p)
+	}
+	return records
 }

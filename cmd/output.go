@@ -2,7 +2,7 @@ package cmd
 
 import (
 	"os"
-	"strings"
+	"slices"
 
 	"github.com/spf13/cobra"
 	"github.com/gorodulin/prj/internal/config"
@@ -44,71 +44,24 @@ func writeProjectList(projects []project.Project, formatStr string, cfg config.C
 	return format.Format(os.Stdout, projects, formatStr, opts)
 }
 
-// filterProjects returns projects that match any of the query terms (OR)
-// and all of the required tags (AND). Terms may be any case.
-func filterProjects(projects []project.Project, terms []string, tags []string) []project.Project {
-	if len(terms) == 0 && len(tags) == 0 {
-		return projects
-	}
-	matches := projectMatcher(terms, tags)
-	var result []project.Project
-	for _, p := range projects {
-		if matches(p) {
-			result = append(result, p)
-		}
-	}
-	return result
-}
-
-// projectMatcher returns a predicate reporting whether a project matches
-// any of the query terms (OR) and all of the required tags (AND). Terms may
-// be any case; they are lower-cased here once.
-func projectMatcher(terms []string, tags []string) func(p project.Project) bool {
-	lowered := make([]string, 0, len(terms))
-	for _, term := range terms {
-		lowered = append(lowered, strings.ToLower(term))
-	}
-	return func(p project.Project) bool {
-		return matchesAnyQueryTerm(p, lowered) && matchesTags(p, tags)
-	}
-}
-
-// matchesAnyQueryTerm reports whether any term is a substring of the
-// project's ID, title, or any tag. Terms must already be lower-cased.
-// An empty term list matches everything.
-func matchesAnyQueryTerm(p project.Project, terms []string) bool {
-	if len(terms) == 0 {
-		return true
-	}
-	id := strings.ToLower(p.ID)
-	title := strings.ToLower(p.Title)
-	for _, q := range terms {
-		if strings.Contains(id, q) || strings.Contains(title, q) {
-			return true
-		}
-		for _, t := range p.Tags {
-			if strings.Contains(strings.ToLower(t), q) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // matchesTags reports whether the project has every required tag (exact
-// match, AND logic).
+// match). No required tags match every project.
 func matchesTags(p project.Project, tags []string) bool {
 	for _, required := range tags {
-		found := false
-		for _, t := range p.Tags {
-			if t == required {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.Contains(p.Tags, required) {
 			return false
 		}
 	}
 	return true
+}
+
+// hasAnyTag reports whether the project carries at least one of tags
+// (exact match).
+func hasAnyTag(p project.Project, tags []string) bool {
+	for _, t := range tags {
+		if slices.Contains(p.Tags, t) {
+			return true
+		}
+	}
+	return false
 }

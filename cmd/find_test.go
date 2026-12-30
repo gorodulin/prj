@@ -32,13 +32,35 @@ func runFindCommand(t *testing.T, args []string) (string, error) {
 	return stdout, err
 }
 
+// runFindBoth invokes the find command and captures stdout and stderr.
+func runFindBoth(t *testing.T, args []string) (stdout, stderr string) {
+	t.Helper()
+	stdout, stderr, err := runCommandCapture(t, findCmd, args)
+	if err != nil {
+		t.Fatalf("find %v: %v", args, err)
+	}
+	return stdout, stderr
+}
+
+// expectNoMatch checks that a run printed nothing to stdout and the
+// no-match message to stderr.
+func expectNoMatch(t *testing.T, stdout, stderr string) {
+	t.Helper()
+	if stdout != "" {
+		t.Errorf("stdout must stay empty when nothing matches, got %q", stdout)
+	}
+	if !strings.Contains(stderr, "No projects match.") {
+		t.Errorf("expected no-match message on stderr, got %q", stderr)
+	}
+}
+
 func TestFind_RequiresQueryTerm(t *testing.T) {
 	_, cfgPath := newFindTestConfig(t)
 	_, err := runFindCommand(t, []string{"find", "--config", cfgPath})
 	if err == nil {
 		t.Fatal("expected error for find without query terms, got nil")
 	}
-	if !strings.Contains(err.Error(), "requires at least one query term or --tags") {
+	if !strings.Contains(err.Error(), "requires at least one search word or --tags") {
 		t.Errorf("unexpected error: %q", err.Error())
 	}
 }
@@ -78,17 +100,85 @@ func TestFind_IncludesMetadataOnly(t *testing.T) {
 	}
 }
 
-func TestFind_ORAcrossTerms(t *testing.T) {
+func TestFind_WordsNarrow(t *testing.T) {
 	_, cfgPath := newFindTestConfig(t)
-	out, err := runFindCommand(t, []string{"find", "--config", cfgPath, "--no-color", "0101", "0103"})
-	if err != nil {
-		t.Fatalf("find: %v", err)
+	stdout, stderr := runFindBoth(t, []string{"find", "--config", cfgPath, "--no-color", "-f", "{{.ID}}", "p2026", "0103"})
+	if got := strings.Fields(stdout); !reflect.DeepEqual(got, []string{"p20260103c"}) {
+		t.Errorf("two words must both match, got %v", got)
 	}
-	if !strings.Contains(out, "p20260101a") || !strings.Contains(out, "p20260103c") {
-		t.Errorf("OR terms should match both projects, got: %q", out)
+	if stderr != "" {
+		t.Errorf("hints must not be printed on a pipe when there are results, got %q", stderr)
 	}
-	if strings.Contains(out, "p20260102b") {
-		t.Errorf("p20260102b should not match, got: %q", out)
+}
+
+func TestFind_OR(t *testing.T) {
+	_, cfgPath := newFindTestConfig(t)
+	tests := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"either word", []string{"0101", "OR", "0103"}, []string{"p20260101a", "p20260103c"}},
+		{"lower-case or", []string{"0101", "or", "0103"}, []string{"p20260101a", "p20260103c"}},
+		{"and binds tighter", []string{"p2026", "0101", "OR", "moto", "0103"}, []string{"p20260101a", "p20260103c"}},
+		{"explicit and", []string{"p2026", "AND", "0102"}, []string{"p20260102b"}},
+		{"no duplicates", []string{"p2026", "OR", "0101"}, []string{"p20260101a", "p20260102b", "p20260103c"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append([]string{"find", "--config", cfgPath, "--no-color", "-f", "{{.ID}}"}, tt.args...)
+			stdout, _ := runFindBoth(t, args)
+			if got := strings.Fields(stdout); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFind_InvalidQuery(t *testing.T) {
+	_, cfgPath := newFindTestConfig(t)
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{"dangling OR", []string{"moto", "OR"}, "OR needs words on both sides"},
+		{"leading OR", []string{"OR", "moto"}, "OR needs words on both sides"},
+		{"doubled OR", []string{"moto", "OR", "OR", "bike"}, "OR needs words on both sides"},
+		{"empty word", []string{""}, "empty search word"},
+		{"blank word", []string{"moto", "  "}, "empty search word"},
+		{"only and", []string{"and"}, "no search words given"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append([]string{"find", "--config", cfgPath, "--"}, tt.args...)
+			_, err := runFindCommand(t, args)
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("got error %v, want one containing %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestFind_ExcludeTags(t *testing.T) {
+	cfgPath := newHideTagsTestConfig(t)
+	tests := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"drops tagged projects", []string{"p2026", "--exclude-tags", "moto"}, []string{"p20260101a"}},
+		{"any of several", []string{"p2026", "--no-hide", "--exclude-tags", "moto,done"}, []string{"p20260101a", "p20260102a", "p20260104a"}},
+		{"combines with --tags", []string{"--tags", "archived", "--exclude-tags", "cli"}, []string{"p20260104a"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append([]string{"find", "--config", cfgPath, "--no-color", "-f", "{{.ID}}"}, tt.args...)
+			stdout, _ := runFindBoth(t, args)
+			if got := strings.Fields(stdout); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -108,13 +198,8 @@ func TestFind_TagsANDsWithQuery(t *testing.T) {
 
 func TestFind_NoMatchMessage(t *testing.T) {
 	_, cfgPath := newFindTestConfig(t)
-	out, err := runFindCommand(t, []string{"find", "--config", cfgPath, "--no-color", "zzz-no-such"})
-	if err != nil {
-		t.Fatalf("find: %v", err)
-	}
-	if !strings.Contains(out, "No projects match the given query.") {
-		t.Errorf("expected no-match message, got: %q", out)
-	}
+	stdout, stderr := runFindBoth(t, []string{"find", "--config", cfgPath, "--no-color", "zzz-no-such"})
+	expectNoMatch(t, stdout, stderr)
 }
 
 func TestFind_MutuallyExclusive_JSONJSONL(t *testing.T) {
@@ -187,13 +272,9 @@ func TestFind_ConfigListFormatFallback(t *testing.T) {
 
 func TestFind_DashTermAfterDoubleDash(t *testing.T) {
 	_, cfgPath := newFindTestConfig(t)
-	out, err := runFindCommand(t, []string{"find", "--config", cfgPath, "--no-color", "--", "-foo"})
-	if err != nil {
-		t.Fatalf("find with -- -foo: %v", err)
-	}
-	if !strings.Contains(out, "No projects match the given query.") {
-		t.Errorf("-foo after -- should be a query term (no match expected), got: %q", out)
-	}
+	stdout, stderr := runFindBoth(t, []string{"find", "--config", cfgPath, "--no-color", "--", "-foo"})
+	// -foo after -- is a search word, and it matches nothing.
+	expectNoMatch(t, stdout, stderr)
 }
 
 func TestFind_HideTags(t *testing.T) {
@@ -212,20 +293,15 @@ func TestFind_HideTags(t *testing.T) {
 		{"--missing narrows to metadata-only", []string{"p2026", "--missing"}, []string{"p20260105a"}},
 		{"--tags archived lifts hiding", []string{"--tags", "archived"}, []string{"p20260102a", "p20260104a"}},
 		{"--tags cli does not un-hide archived", []string{"--tags", "cli"}, []string{"p20260101a"}},
-		{"query term does not lift hiding", []string{"archived"}, nil},
+		{"a word does not lift hiding", []string{"archived"}, nil},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			args := append([]string{"find", "--config", cfgPath, "--no-color", "-f", "{{.ID}}"}, tt.args...)
-			stdout, err := runFindCommand(t, args)
-			if err != nil {
-				t.Fatalf("find %v: %v", tt.args, err)
-			}
+			stdout, stderr := runFindBoth(t, args)
 			if tt.want == nil {
-				if !strings.Contains(stdout, "No projects match the given query.") {
-					t.Errorf("expected no-match message, got %q", stdout)
-				}
+				expectNoMatch(t, stdout, stderr)
 				return
 			}
 			if got := strings.Fields(stdout); !reflect.DeepEqual(got, tt.want) {
@@ -247,27 +323,23 @@ func TestFind_Last(t *testing.T) {
 		{"oldest first", []string{"p2026", "--last", "2"}, []string{"p20260101a", "p20260105a"}},
 		{"N larger than match count", []string{"p2026", "--last", "9"}, []string{"p20260101a", "p20260105a"}},
 		{"term narrows before trimming", []string{"cli", "--last", "1"}, []string{"p20260101a"}},
-		{"terms OR", []string{"0101", "moto", "--last", "1"}, []string{"p20260105a"}},
+		{"OR", []string{"0101", "OR", "moto", "--last", "1"}, []string{"p20260105a"}},
+		{"words narrow", []string{"p2026", "moto", "--last", "3"}, []string{"p20260105a"}},
 		{"--no-hide", []string{"p2026", "--last", "2", "--no-hide"}, []string{"p20260104a", "p20260105a"}},
 		{"--local", []string{"p2026", "--last", "2", "--local", "--no-hide"}, []string{"p20260102a", "p20260103a"}},
 		{"--tags only", []string{"--tags", "cli", "--last", "1"}, []string{"p20260101a"}},
 		{"--tags lifts hiding for its tag", []string{"--tags", "archived", "--last", "1"}, []string{"p20260104a"}},
 		{"--tags and term", []string{"cli", "--tags", "archived", "--last", "3"}, []string{"p20260102a"}},
-		{"term does not lift hiding", []string{"archived", "--last", "1"}, nil},
+		{"a word does not lift hiding", []string{"archived", "--last", "1"}, nil},
 		{"no match", []string{"zzz-no-such", "--last", "3"}, nil},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			args := append([]string{"find", "--config", cfgPath, "--no-color", "-f", "{{.ID}}"}, tt.args...)
-			stdout, err := runFindCommand(t, args)
-			if err != nil {
-				t.Fatalf("find %v: %v", tt.args, err)
-			}
+			stdout, stderr := runFindBoth(t, args)
 			if tt.want == nil {
-				if !strings.Contains(stdout, "No projects match the given query.") {
-					t.Errorf("expected no-match message, got %q", stdout)
-				}
+				expectNoMatch(t, stdout, stderr)
 				return
 			}
 			if got := strings.Fields(stdout); !reflect.DeepEqual(got, tt.want) {
@@ -303,7 +375,7 @@ func TestFind_LastInvalid(t *testing.T) {
 func TestFind_LastAloneStillRequiresQuery(t *testing.T) {
 	cfgPath := newHideTagsTestConfig(t)
 	_, err := runFindCommand(t, []string{"find", "--config", cfgPath, "--last", "2"})
-	if err == nil || !strings.Contains(err.Error(), "requires at least one query term or --tags") {
+	if err == nil || !strings.Contains(err.Error(), "requires at least one search word or --tags") {
 		t.Errorf("got error %v, want query-required error", err)
 	}
 }

@@ -47,16 +47,20 @@ GOOD HABITS
 
   - Titles become link names: avoid / \ : * ? " < > | and leading or
     trailing dots and spaces.
-  - Reuse the tags of related projects (prj find <term>) and the folder
+  - Reuse the tags of related projects (prj find <word>) and the folder
     names of the links tree.
   - Update tags as a project evolves, then run "prj link <id>".
   - To archive a project, give it a tag listed in the config key
-    list_hide_tags: "prj list" and "prj find" then skip it (--no-hide
-    shows it).
+    list_hide_tags: "prj list", "prj find" and "prj last" then skip it
+    (--no-hide shows it).
 
 FOR AI AGENTS (unless told otherwise)
 
   - Create a project only when the user has asked for it or approved it.
   - After "prj new" or "prj edit", run "prj link <id>" (best effort).
   - Pass IDs explicitly, and use --json for parsing.
+  - Search with "prj find <word>... --json". More words narrow the
+    search; write OR between words for any of them. Before concluding
+    that nothing exists, read "more" in the output: it counts what the
+    command left out.
   - Never move project folders; never edit metadata or links by hand.

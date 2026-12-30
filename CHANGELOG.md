@@ -7,7 +7,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+This release changes how `prj list`, `prj find` and `prj last` select and
+print projects. Scripts and agents that call them need the changes marked
+**Breaking** below.
+
+### Changed
+- **Breaking:** several words in `prj find` narrow the search instead of
+  widening it: `prj find python gps` now returns projects matching both
+  words, where it returned projects matching either. Write `OR` for the old
+  behaviour: `prj find moto OR bike OR scooter`. `OR` separates whole
+  searches, so `prj find python gps OR php glonass` means "python and gps",
+  or "php and glonass". `and` may be written between words and changes
+  nothing; both operators work in any letter case, and a lone `or` or `and`
+  is therefore no longer a search word (inside a longer quoted phrase it
+  still is).
+  When several words find nothing but some of them match, `prj find` says
+  how many projects `OR` would find.
+- **Breaking:** `prj list` and `prj last` include projects without a folder
+  on this machine, as `prj find` always did. All three now show every known
+  project except hidden ones; `--local` restores the old selection. Such
+  projects have an empty `path`, so a script that needs a folder
+  (`prj last -f '{{.Path}}'`, `prj list ... | xargs prj path`) must add
+  `--local`.
+- **Breaking:** `--json` on `prj list`, `prj find` and `prj last` prints an
+  object instead of a bare array: `{"error", "matched", "results", "more"}`.
+  The projects are in `results`; `matched` counts them before `--last`; and
+  `more` lists what one change to the command would add, e.g.
+  `{"change": "add --no-hide", "extra": 2}`, so a script can tell an empty
+  result from one that hiding, `--local` or too many words produced. A
+  failed run sets `error` to `{"code", "reason"}` and exits with status 1.
+  `--jsonl` still prints one record per line.
+- **Breaking:** when nothing is found, the message (`No projects match.`)
+  goes to stderr and stdout stays empty. It was printed to stdout, where
+  `prj find x -f '{{.ID}}' | xargs prj info` read it as project IDs. The
+  reasons, such as the number of hidden matches, follow it on stderr even
+  when stderr is not a terminal.
+- `prj list`, `prj find` and `prj last` print the same record as
+  `prj info`: `has_readme`, `date` and `datetime_utc` are added to `id`,
+  `title`, `path`, `tags` and `local`. Templates gain `.Local`, `.HasReadme`,
+  `.Date` and `.DateTimeUTC`.
+- `--tags ""` on `prj list` is an error instead of listing everything, as it
+  already was on `prj find`; the same holds for `--exclude-tags`.
+- A misspelt `--format` is reported even when no project matches.
+- The hint about hidden projects counts only hidden projects that match the
+  words and tags given. It counted every hidden project in scope.
+- `--all` on `prj list` and `prj last` now differs from the default only by
+  showing hidden projects, since projects without a local folder are shown
+  anyway. It still cannot be combined with `--local` or `--missing`.
+- `prj list`, `prj find` and `prj last` read every project on each run,
+  `--last` included, to count what was left out. `prj last` takes a few
+  hundredths of a second longer on a catalogue of several hundred projects.
+- A new `aYYYYMMDDb` ID carries the local calendar date instead of the UTC
+  date. The two differ only within your UTC offset of midnight.
+- A new `aYYYYMMDDb` ID takes the suffix after the highest one of its day:
+  with `a` and `c` present, the next ID is `d`, not `b`. A free suffix may
+  belong to a project created elsewhere that has not arrived yet.
+- `--json` output is indented with lists of plain values, such as tags, on
+  one line: `"tags": ["cli", "golang"]`. This covers `list`, `find`, `last`,
+  `info`, `edit` and `link`; the envelopes of `info`, `edit` and `link` were
+  printed on a single line before. `--jsonl` is unchanged.
+
 ### Added
+- `--exclude-tags a,b` on `prj list`, `prj find` and `prj last` drops
+  projects that have any of the given tags. Like `--tags`, it compares
+  whole tags.
+- `prj last` accepts `--tags` and `--exclude-tags`, so it takes exactly the
+  flags of `prj list --last N`.
 - `prj new --date` creates a project dated in the past, under any ID format.
   Give a date (`2019-03-14`) or a date and time (`"2019-03-14 15:30"`), in
   local time. With a date alone, the project comes after the projects that
@@ -23,18 +88,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   by commas as well as spaces: `prj edit a,b --add-tags x`. An empty ID
   argument is still an error and never stands for the current project.
 
-### Changed
-- A new `aYYYYMMDDb` ID carries the local calendar date instead of the UTC
-  date. The two differ only within your UTC offset of midnight.
-- A new `aYYYYMMDDb` ID takes the suffix after the highest one of its day:
-  with `a` and `c` present, the next ID is `d`, not `b`. A free suffix may
-  belong to a project created elsewhere that has not arrived yet.
-- `--json` output is indented with lists of plain values, such as tags, on
-  one line: `"tags": ["cli", "golang"]`. This covers `list`, `find`, `last`,
-  `info`, `edit` and `link`; the envelopes of `info`, `edit` and `link` were
-  printed on a single line before. `--jsonl` is unchanged.
-
 ### Removed
+- **Breaking:** search words and `-q`/`--query` on `prj list`. Use
+  `prj find`: `prj list zfs` now fails and names `prj find zfs`. `prj list`
+  keeps `--tags`, `--exclude-tags` and `--last`.
 - The `hide_tags` config key, deprecated in 0.14.0. Use `list_hide_tags`; a
   leftover `hide_tags` entry in the config file is now ignored, and
   `prj config get/set hide_tags` reports an unknown key.

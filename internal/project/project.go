@@ -14,6 +14,15 @@ type Project struct {
 	Path  string // empty if project folder doesn't exist locally
 	Title string
 	Tags  []string
+
+	// HasReadme is true if the local project folder holds a README.md.
+	HasReadme bool
+	// Date is the creation date encoded in the ID (YYYY-MM-DD), or empty
+	// if the ID encodes none.
+	Date string
+	// DateTimeUTC is the creation instant encoded in the ID (RFC 3339,
+	// UTC), or empty if the ID encodes a date only or nothing.
+	DateTimeUTC string
 }
 
 // ReadmeTitle extracts the title from README.md in the given directory.
