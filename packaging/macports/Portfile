@@ -3,7 +3,7 @@
 PortSystem          1.0
 PortGroup           golang 1.0
 
-go.setup            gorodulin/prj 0.14.1 v
+go.setup            gorodulin/prj 0.15.0 v
 categories          devel
 license             Apache-2
 maintainers         {gorodulin @gorodulin}
@@ -12,9 +12,9 @@ long_description    Projector (prj) is a cross-platform CLI tool for managing \
                     project folders, their metadata, and links. Organizes \
                     projects by topic using a tag-driven link tree.
 
-checksums           rmd160  4cb1e8b5099259b5c637490772c1ba60f8bfec79 \
-                    sha256  ad01e557d50b988626c74e397419ad545bd7a5203b228686245907f3177f9739 \
-                    size    94733
+checksums           rmd160  7e36ca0a8ae51e4b3fd6e7a519476a45e10c338a \
+                    sha256  5f9dd03236b1973950525a361fd1f6b38fafc85c91327bef89392f1a2e665357 \
+                    size    101201
 
 build.args-append   -ldflags "-s -w -X github.com/gorodulin/prj/cmd.version=${version}"
 
