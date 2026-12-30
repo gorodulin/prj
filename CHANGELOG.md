@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.15.0] - 2026-12-30
 
 This release changes how `prj list`, `prj find` and `prj last` select and
 print projects. Scripts and agents that call them need the changes marked
